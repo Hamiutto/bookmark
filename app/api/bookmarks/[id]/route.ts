@@ -1,10 +1,8 @@
 import { NextRequest, NextResponse } from "next/server";
-import type { SupabaseClient } from "@supabase/supabase-js";
 import { getCurrentUser } from "@/lib/auth";
 import { createClient } from "@/lib/supabase/server";
-import { flattenTags, syncTags } from "@/lib/bookmarks";
+import { flattenTags, getRelated, syncTags } from "@/lib/bookmarks";
 import { mdToPlainText } from "@/lib/markdown";
-import type { BookmarkWithTags, RelatedBookmark } from "@/lib/types";
 
 export const runtime = "nodejs";
 
@@ -13,8 +11,6 @@ function unauthorized() {
 }
 
 type Ctx = { params: Promise<{ id: string }> };
-
-const RELATED_SELECT = "id, title, url, site_name, topic, ai_summary, created_at";
 
 export async function GET(_req: NextRequest, ctx: Ctx) {
   const user = await getCurrentUser();
@@ -41,76 +37,6 @@ export async function GET(_req: NextRequest, ctx: Ctx) {
   const related = await getRelated(supabase, user.id, bookmark);
 
   return NextResponse.json({ bookmark, related });
-}
-
-async function getRelated(
-  supabase: SupabaseClient,
-  userId: string,
-  bookmark: BookmarkWithTags
-): Promise<RelatedBookmark[]> {
-  const map = new Map<string, RelatedBookmark>();
-  const topic = bookmark.topic;
-  const tagIds = bookmark.tags.map((t) => t.id).filter(Boolean);
-  let domain = "";
-  try {
-    domain = new URL(bookmark.url).hostname;
-  } catch {
-    /* ignore */
-  }
-
-  // 同主题
-  if (topic) {
-    const { data } = await supabase
-      .from("bookmarks")
-      .select(RELATED_SELECT)
-      .eq("user_id", userId)
-      .eq("topic", topic)
-      .neq("id", bookmark.id)
-      .limit(10);
-    for (const r of data ?? []) {
-      map.set(r.id, { ...r, reason: `同主题「${topic}」` } as RelatedBookmark);
-    }
-  }
-
-  // 共享标签
-  if (tagIds.length) {
-    const { data: bt } = await supabase
-      .from("bookmark_tags")
-      .select("bookmark_id")
-      .in("tag_id", tagIds)
-      .neq("bookmark_id", bookmark.id);
-    const ids = [...new Set((bt ?? []).map((r) => r.bookmark_id))];
-    if (ids.length) {
-      const { data } = await supabase
-        .from("bookmarks")
-        .select(RELATED_SELECT)
-        .in("id", ids)
-        .limit(10);
-      for (const r of data ?? []) {
-        if (!map.has(r.id)) {
-          map.set(r.id, { ...r, reason: "共享标签" } as RelatedBookmark);
-        }
-      }
-    }
-  }
-
-  // 同域名
-  if (domain) {
-    const { data } = await supabase
-      .from("bookmarks")
-      .select(RELATED_SELECT)
-      .eq("user_id", userId)
-      .ilike("url", `%${domain}%`)
-      .neq("id", bookmark.id)
-      .limit(10);
-    for (const r of data ?? []) {
-      if (!map.has(r.id)) {
-        map.set(r.id, { ...r, reason: `同站点 ${domain}` } as RelatedBookmark);
-      }
-    }
-  }
-
-  return [...map.values()].slice(0, 10);
 }
 
 export async function PATCH(req: NextRequest, ctx: Ctx) {
@@ -144,6 +70,22 @@ export async function PATCH(req: NextRequest, ctx: Ctx) {
   const patch: Record<string, unknown> = {};
   for (const key of editable) {
     if (key in body && body[key] !== undefined) patch[key] = body[key];
+  }
+
+  // 阅读生命周期字段（决策点①）
+  if (typeof body.starred === "boolean") patch.starred = body.starred;
+  if (typeof body.progress === "number") {
+    patch.progress = Math.max(0, Math.min(100, Math.round(body.progress)));
+  }
+  if (typeof body.reading_minutes === "number" || body.reading_minutes === null) {
+    patch.reading_minutes = body.reading_minutes;
+  }
+  if (
+    body.read_status === "unread" ||
+    body.read_status === "reading" ||
+    body.read_status === "archived"
+  ) {
+    patch.read_status = body.read_status;
   }
 
   // 手动改了正文/标题 → 标记 manual；正文改动时同步刷新 plain_text

@@ -46,7 +46,7 @@ Supabase Postgres（RLS 按用户隔离）
 | 层 | 选型 | 说明 |
 |---|---|---|
 | 框架 | Next.js (App Router) + TypeScript | 主流全栈，一次部署前后端全有 |
-| UI | Tailwind CSS（+ shadcn/ui 可选） | 出界面快、观感专业 |
+| UI | Tailwind CSS v4 + shadcn/base-ui 原语（v0 生成的设计 token） | 出界面快、观感专业；v0 产出的 UI 原语直接复用 |
 | 数据库 + 认证 | Supabase（Postgres + Auth + RLS） | 一个服务同时提供持久化存储与邮箱登录，按用户行级隔离 |
 | 数据访问 | `@supabase/supabase-js`（服务端 + `@supabase/ssr`） | 配合 RLS 自动隔离，无需 Prisma |
 | 网页抓取 | 服务端 `fetch`（Node 原生） | 设置浏览器 UA 头 + 超时 + 重定向 |
@@ -124,6 +124,8 @@ create policy "own bookmark_tags" on bookmark_tags
   );
 ```
 
+> **阅读生命周期（migration 0002）**：在 0001 基础上新增 `starred boolean`、`read_status text`（unread/reading/archived）、`progress int`（0–100）、`reading_minutes int`，并加 `(user_id, read_status)` 索引，用于详情页「星标 / 待读 / 阅读中 / 已读完 / 进度」。
+
 ## 5. API 设计
 
 > 所有 `/api/bookmarks`、`/api/tags` 路由需校验登录 session，未登录返回 401；数据按 `user_id` 隔离（RLS 自动处理）。
@@ -134,7 +136,7 @@ create policy "own bookmark_tags" on bookmark_tags
 | GET | `/api/bookmarks?q=&tag=` | 列表 + 关键词搜索（标题/正文/收藏原因/标签/主题）+ 标签过滤 |
 | GET | `/api/bookmarks/:id` | 详情（含 Markdown + `related` 相关收藏）；打开时更新 last_opened_at |
 | GET | `/api/stats` | Dashboard 统计：总数 / 本周新增 / 主题分布 / 冷宫收藏（N 天未打开） |
-| PATCH | `/api/bookmarks/:id` | 编辑标题 / 标签 / 正文 / 收藏原因 |
+| PATCH | `/api/bookmarks/:id` | 编辑标题 / 标签 / 正文 / 收藏原因 / 摘要 / 主题 / 阅读状态 / 星标 / 进度 |
 | DELETE | `/api/bookmarks/:id` | 删除 |
 | GET | `/api/tags` | 标签列表（含每个标签的收藏数） |
 
@@ -237,43 +239,53 @@ function onPaste(e) {
 
 ## 9. 项目结构
 
-> **现状（2026-08-28）**：后端文件已全部落地（✅），前端为规划（⏳ 待做）。
+> **现状（2026-08-28）**：后端 + 前端已全部落地，`next build` 通过。前端 UI 由用户在 v0 设计（design tokens + shadcn/base-ui 原语），已整合进本仓库；`zip/` 为 v0 原始参考源码，不参与构建（已加入 tsconfig exclude）。
 
 ```
 bookmark-app/
 ├── app/
+│   ├── (app)/                          # ✅ 登录后外壳 + 页面
+│   │   ├── layout.tsx                  #    requireUser + getStats/getTags → AppShell
+│   │   ├── page.tsx                    # ✅ Dashboard（QuickSave + 统计 + 冷宫 + 主题分布）
+│   │   ├── bookmarks/page.tsx          # ✅ 列表（q / status / topic 筛选）
+│   │   ├── bookmarks/[id]/page.tsx     # ✅ 详情（阅读 + 相关收藏）
+│   │   ├── bookmarks/[id]/edit/page.tsx# ✅ 编辑
+│   │   ├── new/page.tsx                # ✅ 手动添加
+│   │   └── topics/page.tsx             # ✅ 主题与标签
 │   ├── api/
 │   │   ├── bookmarks/route.ts          # ✅ GET 列表 / POST 创建（鉴权）
 │   │   ├── bookmarks/[id]/route.ts     # ✅ GET 详情+相关 / PATCH / DELETE（鉴权）
 │   │   ├── stats/route.ts              # ✅ Dashboard 统计（鉴权）
 │   │   └── tags/route.ts               # ✅ 标签列表（鉴权）
-│   ├── layout.tsx                      # ✅ 根布局（系统字体）
-│   ├── globals.css                     # ✅ Tailwind 入口
-│   ├── login/page.tsx                  # ⏳ 注册/登录
-│   └── page.tsx                        # ⏳ 首页 Dashboard（统计 + 冷宫 + 列表）
-├── components/                         # ⏳ 待做
-│   ├── BookmarkCard.tsx
-│   ├── BookmarkEditor.tsx              # 三态编辑器 + 智能粘贴
-│   ├── Dashboard.tsx                   # 统计卡 + 冷宫收藏滚动
-│   ├── RelatedBookmarks.tsx            # 相关收藏区块
-│   ├── MarkdownPreview.tsx
-│   ├── TagInput.tsx
-│   └── SearchBar.tsx
+│   ├── login/page.tsx                  # ✅ 注册/登录
+│   ├── auth/callback/route.ts          # ✅ 邮箱确认回调（exchangeCodeForSession）
+│   ├── layout.tsx                      # ✅ 根布局（ThemeProvider + Toaster + Tooltip）
+│   └── globals.css                     # ✅ Tailwind v4 设计 token + prose-reader
+├── components/
+│   ├── app-shell.tsx / app-sidebar.tsx / app-topbar.tsx  # ✅ 外壳
+│   ├── theme-provider.tsx              # ✅ next-themes 封装
+│   ├── bookmark-card.tsx               # ✅ 卡片 + 行视图 + SiteMark
+│   ├── bookmark-detail-reader.tsx      # ✅ 阅读器（markdown 渲染 + 阅读状态 + 相关收藏）
+│   ├── bookmark-list-view.tsx          # ✅ 列表（搜索 + 筛选 + 网格/行切换）
+│   ├── bookmark-edit-form.tsx          # ✅ 编辑表单
+│   ├── quick-save.tsx / stats-overview.tsx / topic-distribution.tsx / rediscover-strip.tsx
+│   └── ui/                             # ✅ shadcn/base-ui 原语（24 个）
 ├── lib/
-│   ├── types.ts                        # ✅ Bookmark/Tag 等类型
-│   ├── extract.ts                      # ✅ extractContent(url) 抽象
-│   ├── markdown.ts                     # ✅ turndown / sanitize 封装
-│   ├── quality.ts                      # ✅ 质量评分
-│   ├── ai.ts                           # ✅ LLM 摘要 + 标签建议（可降级）
-│   ├── auth.ts                         # ✅ getCurrentUser()
-│   ├── bookmarks.ts                    # ✅ 标签同步 / 搜索辅助
+│   ├── types.ts                        # ✅ Bookmark/Tag 等后端类型
+│   ├── ui-types.ts                     # ✅ UiBookmark/UiTopic/RelatedItem（UI 层类型）
+│   ├── data.ts                         # ✅ 服务端数据层（toUiBookmark 映射 + getBookmarks/getStats/getTags）
+│   ├── api.ts                          # ✅ 客户端写操作封装（POST/PATCH/DELETE）
+│   ├── format.ts                       # ✅ 时间 / 主题配色 / 休眠判断等 UI 工具
+│   ├── extract.ts / markdown.ts / quality.ts / ai.ts / bookmarks.ts / auth.ts
 │   └── supabase/
 │       ├── server.ts                   # ✅ 服务端客户端（cookies）
 │       ├── client.ts                   # ✅ 浏览器客户端
 │       └── middleware.ts               # ✅ updateSession()
 ├── supabase/
-│   └── migrations/0001_init.sql        # ✅ 建表 + RLS + 触发器
+│   ├── migrations/0001_init.sql        # ✅ 建表 + RLS + 触发器 + bump_open_count
+│   └── migrations/0002_reading_lifecycle.sql  # ✅ 阅读生命周期字段
 ├── proxy.ts                            # ✅ session 刷新（Next 16，原 middleware.ts）
+├── zip/                                # v0 参考源码（不参与构建）
 ├── docs/
 │   ├── DECISIONS.md
 │   ├── DESIGN.md
@@ -282,6 +294,8 @@ bookmark-app/
 ├── .env.example                        # ✅
 └── package.json
 ```
+
+> **数据流**：读操作走 `lib/data.ts` 直连 Supabase（服务端组件）；写操作走 API 路由（客户端组件 fetch）。UI 类型由 `toUiBookmark` 从后端 `BookmarkWithTags` 映射而来，后端 `lib/types.ts` 仍是唯一数据真源。
 
 ## 10. 部署
 
@@ -323,17 +337,17 @@ bookmark-app/
 
 ## 14. 当前进度（截至 2026-08-28）
 
-**后端已完成，`next build` 零警告通过；前端待做（等用户提供 HTML / 样式参考）。**
+**后端 + 前端已全部完成，`next build` 通过。**
 
 | 模块 | 状态 | 说明 |
 |---|---|---|
-| 数据库 + RLS | ✅ 完成 | `supabase/migrations/0001_init.sql`（建表 + RLS + 触发器 + bump_open_count） |
+| 数据库 + RLS | ✅ 完成 | 0001（建表 + RLS + 触发器 + bump_open_count）+ 0002（阅读生命周期字段） |
 | 抓取链路 | ✅ 完成 | fetch → jsdom → Readability → Turndown，SSRF 防护 + 9s 超时 |
 | 质量评分 | ✅ 完成 | complete / partial / manual / failed + missingFields |
 | AI 增强层 | ✅ 完成 | DeepSeek 摘要 / 主题 / 标签，失败降级不阻塞 |
-| API 路由 | ✅ 完成 | bookmarks / [id] / tags / stats，均鉴权 |
-| 登录 session | ✅ 完成 | proxy.ts + lib/auth.ts |
-| 前端页面 | ⏳ 待做 | 用户正在设计 HTML / 找样式参考 |
+| API 路由 | ✅ 完成 | bookmarks / [id] / tags / stats，均鉴权；PATCH 支持阅读生命周期字段 |
+| 登录 session | ✅ 完成 | proxy.ts + lib/auth.ts + login + auth/callback |
+| 前端 UI | ✅ 完成 | v0 设计（design tokens + base-ui 原语）已整合：登录 / 列表 / 详情 / 编辑 / 新建 / 主题 / Dashboard |
 | 部署 + demo | ⏳ 待做 | 需 Supabase 项目 + 环境变量 + Vercel |
 
-**待用户提供**：Supabase URL + anon key（建项目后执行 SQL）、DeepSeek key（可选）。
+**待用户提供**：Supabase URL + anon key（建项目后依次执行 0001、0002）、DeepSeek key（可选）。

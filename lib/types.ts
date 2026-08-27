@@ -1,5 +1,6 @@
 export type SourceStatus = "complete" | "partial" | "manual" | "failed";
 export type ExtractionMethod = "fetch" | "playwright" | "manual";
+export type ReadStatus = "unread" | "reading" | "archived";
 
 /** bookmarks 表的一行（含可选标签） */
 export interface Bookmark {
@@ -26,6 +27,10 @@ export interface Bookmark {
   fetched_at: string | null;
   last_opened_at: string | null;
   open_count: number;
+  starred: boolean | null;
+  read_status: ReadStatus | null;
+  progress: number | null;
+  reading_minutes: number | null;
   created_at: string;
   updated_at: string;
 }

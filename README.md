@@ -22,7 +22,7 @@ Next.js（App Router）+ TypeScript + Tailwind CSS + Supabase（Postgres + Auth 
 
 1. 到 [supabase.com](https://supabase.com) 新建项目。
 2. 在 `Authentication → Providers → Email` 里**关闭** "Confirm email"（无需邮件验证）。
-3. 打开 SQL Editor，执行 [`supabase/migrations/0001_init.sql`](supabase/migrations/0001_init.sql)（建表 + RLS 策略 + 触发器）。
+3. 打开 SQL Editor，依次执行 [`supabase/migrations/0001_init.sql`](supabase/migrations/0001_init.sql)（建表 + RLS 策略 + 触发器）与 [`supabase/migrations/0002_reading_lifecycle.sql`](supabase/migrations/0002_reading_lifecycle.sql)（阅读生命周期字段）。
 4. 复制项目 URL 和 anon key（`Project Settings → API`）。
 
 ### 2. 配置环境变量
@@ -54,18 +54,28 @@ npm run dev
 
 ```
 app/
+  (app)/                  # 登录后外壳 + 页面（Dashboard/列表/详情/编辑/新建/主题）
+  login/ + auth/callback/ # 登录/注册 + 邮箱确认回调
   api/bookmarks/          # GET 列表 / POST 创建（抓取）
   api/bookmarks/[id]/     # GET 详情+相关 / PATCH / DELETE
   api/tags/               # 标签列表
   api/stats/              # Dashboard 统计
+components/
+  ui/                     # shadcn/base-ui 原语
+  app-shell.tsx 等         # 外壳（侧栏 / 顶栏）
+  bookmark-*.tsx 等        # 收藏卡片/阅读器/列表/编辑/快速收藏/统计/主题分布/冷宫
 lib/
   extract.ts              # fetch → jsdom → Readability → Turndown
   quality.ts              # 质量评分（complete/partial/manual/failed）
   ai.ts                   # DeepSeek 摘要/主题/标签（可降级）
   markdown.ts             # sanitize-html + turndown
+  data.ts                 # 服务端数据层（读操作）
+  api.ts                  # 客户端写操作（POST/PATCH/DELETE）
+  types.ts / ui-types.ts  # 后端 / UI 类型
+  format.ts               # 时间/主题配色等 UI 工具
   supabase/               # 客户端 + session 中间件
   auth.ts                 # 获取当前用户
-supabase/migrations/      # 建表 + RLS
+supabase/migrations/      # 0001 建表+RLS / 0002 阅读生命周期
 docs/                     # 设计文档（DECISIONS / DESIGN / PRODUCT_VISION）
 ```
 

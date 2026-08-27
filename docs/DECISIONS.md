@@ -39,6 +39,9 @@
 | D12 | HTML 原文保存 | **MVP 不存**，只存 URL + Markdown + 元数据，预留扩展 | HTML 体积大、成本高；Markdown 已保留正文主体；确需「重新解析」时再加一个字段即可 | 已定 |
 | D13 | Dashboard / 重新发现 | 首页加「数据面板」：统计卡（总数/本周新增/主题分布）+ 冷宫收藏横向滚动提示；表加 `last_opened_at` + `open_count` 字段 | 直击「收藏后不再打开」的真痛点，把堆积变成被看见；成本低、截图可展示 | 已定 |
 | D14 | 相关收藏（轻量关联） | 详情页「相关收藏」= 同主题 ∨ 共享标签 ∨ 同域名，规则拼一句原因；**不做知识图谱** | 复用保存时的 AI 主题/标签，查询时零 LLM 调用、零延迟；图谱（embedding+pgvector）放二期 | 已定 |
+| D15 | 阅读生命周期字段 | **纳入 MVP**：`starred` / `read_status` / `progress` / `reading_minutes` | v0 前端自带「星标 / 阅读状态 / 进度」设计，后端只加 4 个字段 + 1 个索引，成本低、让「收藏→读完」闭环更完整 | 已定 |
+| D16 | AI 知识图谱（AiConnections） | **砍掉**，改用既有「相关收藏」 | 图谱需 embedding/pgvector，成本高且与 D14 重复；相关收藏已覆盖「发现关联」诉求 | 已定 |
+| D17 | Topic.description 字段 | **砍掉** | topic 是粗粒度主题词（纯字符串）即可，无需描述；配色用 `toneForTopic` 哈希稳定映射 | 已定 |
 
 ## 4. 已明确的核心思想
 
@@ -88,3 +91,4 @@
 | 2026-08-27 | 新增 D10（AI 摘要/自动标签作增强层）、D11（收藏原因 saved_reason）、D12（不存 HTML 原文）；关闭三条待办 |
 | 2026-08-27 | 新增 D13（Dashboard/重新发现）、D14（相关收藏轻量关联）；引入 PRODUCT_VISION.md 未来演进愿景；数据模型加 topic、last_opened_at、open_count |
 | 2026-08-28 | 后端开发完成：抓取链路 / 质量评分 / AI 增强 / API 路由 / 登录 session 全部实现，`next build` 零警告通过；middleware→proxy 迁移（Next 16 弃用约定）；补 README、改包名 bookmark-app、修 .gitignore |
+| 2026-08-28 | 前端集成完成：v0 设计（design tokens + shadcn/base-ui 原语 + 组件）全部接入，`next build` 通过；新增 D15（①做阅读生命周期）、D16（②砍 AiConnections）、D17（③砍 Topic.description）；落地 migration 0002、lib/data.ts、lib/ui-types.ts、lib/api.ts、login/auth-callback、theme-provider；zip/ 加入 tsconfig exclude |
