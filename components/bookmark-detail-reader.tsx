@@ -417,12 +417,14 @@ export function BookmarkDetailReader({
           <CardHeader>
             <CardTitle className="text-sm">它与什么有关</CardTitle>
             <CardDescription className="text-xs">
-              同一 Topic / 标签 / 站点下的相关收藏。
+              同一主题 / 标签 / 站点下的相关收藏。
             </CardDescription>
           </CardHeader>
           <CardContent className="flex flex-col">
             {related.length === 0 ? (
-              <p className="text-xs text-muted-foreground">暂时没有相关收藏。</p>
+              <p className="text-xs text-muted-foreground">
+                暂时没有相关收藏，积累同类内容后会显示关联。
+              </p>
             ) : (
               related.map((item) => (
                 <Link

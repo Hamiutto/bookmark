@@ -37,7 +37,7 @@ export function RediscoverStrip({ items }: { items: UiBookmark[] }) {
           <div className="flex items-center gap-2">
             <MoonStar className="size-4 text-dormant-foreground" />
             <h2 id="rediscover-heading" className="text-sm font-medium tracking-tight">
-              Rediscover · 重新发现
+              重新发现
             </h2>
             <Badge
               variant="outline"
@@ -76,10 +76,21 @@ export function RediscoverStrip({ items }: { items: UiBookmark[] }) {
       {visible.length === 0 ? (
         <div className="flex flex-col items-center gap-2 rounded-lg border border-dashed border-dormant/30 py-10 text-center">
           <Compass className="size-5 text-dormant-foreground" />
-          <p className="text-sm font-medium">全部处理完了</p>
-          <p className="max-w-xs text-[13px] leading-relaxed text-muted-foreground">
-            知识库里没有沉睡超过 30 天的收藏。
-          </p>
+          {items.length === 0 ? (
+            <>
+              <p className="text-sm font-medium">还没有需要重新发现的收藏</p>
+              <p className="max-w-xs text-[13px] leading-relaxed text-muted-foreground">
+                收藏一段时间后，这里会出现值得重读的内容。
+              </p>
+            </>
+          ) : (
+            <>
+              <p className="text-sm font-medium">全部处理完了</p>
+              <p className="max-w-xs text-[13px] leading-relaxed text-muted-foreground">
+                沉睡超过 30 天的收藏都看过了。
+              </p>
+            </>
+          )}
         </div>
       ) : (
         <div

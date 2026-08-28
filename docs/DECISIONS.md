@@ -44,6 +44,10 @@
 | D17 | Topic.description 字段 | **砍掉** | topic 是粗粒度主题词（纯字符串）即可，无需描述；配色用 `toneForTopic` 哈希稳定映射 | 已定 |
 | D18 | 多语言内容策略 | 原文（标题/正文/URL）**保留原语言不翻译**；AI 理解层统一中文（摘要 `ai_summary`、主题 `topic`）；标签建议中文为主、专有名词保留英文 | Postgres `text` 是 UTF-8，多语言/emoji 存储无碍；翻译全文贵且失真，原文可回溯；`topic` 归一成中文后，跨语言「相关收藏」天然成立；唯一缺口是跨语言搜索（现状 `ilike` 子串匹配），留 Phase 3 pgvector | 已定（标签 prompt 待微调一行） |
 | D19 | URL 类型嗅探 | 保存前按 URL 扩展名（.mp4/.jpg/.pdf 等）预判非文本目标，命中则跳过抓取正文、直接 `manual` 模式 | 把「非文本链接等 9s 才发现抓不到」变成「秒判、进手动补充」；改动小，体验更干脆 | 待定（建议做） |
+| D20 | 界面中文化与命名 | 产品名「藏阅」、Dashboard 导航「阅览」，其余标签按「收藏/阅读」语感中文化（映射表见 [FRONTEND_COMPLETION.md](./FRONTEND_COMPLETION.md)） | 英文标签（Athenaeum/Dashboard/Rediscover 等）对中文用户不友好；中文化是文案替换非重设计；原则「通俗易懂优先」 | 已定 |
+| D21 | AI 关联落地方式 | 不还原 v0「AiConnections」，走方案 B：Dashboard 增加轻量「相关收藏」区块，复用 getRelated 规则（同主题/共享标签/同域名），零 LLM、零新表；详情页「它与什么有关」保留 | v0 版需 LLM 聚类 + embedding，与 D16 冲突且 7 天做不完；规则版零成本，覆盖「发现关联」诉求 | 已定 |
+| D22 | 空态策略 | 区分「全空（0 收藏）→ 整页 onboarding」与「局部空态（有数据但某模块空）→ 各模块单独占位文案」两类；不伪造数据、数据不足显示「积累中」占位 | 避免把 Dashboard 做成「全 0 + 大量空白」的未完成页；空态是同一页的另一种数据状态 | 已定 |
+| D23 | 定位收着 | 「知识库」只作隐喻/愿景，产品本体与叙事统一用「收藏」；避免「兴趣画像/人格/知识结构」等重词 | 控制定位漂移风险：功能未越界，但叙事往「知识库」滑会让收藏夹变味 | 已定 |
 
 ## 4. 已明确的核心思想
 
@@ -95,3 +99,5 @@
 | 2026-08-28 | 后端开发完成：抓取链路 / 质量评分 / AI 增强 / API 路由 / 登录 session 全部实现，`next build` 零警告通过；middleware→proxy 迁移（Next 16 弃用约定）；补 README、改包名 bookmark-app、修 .gitignore |
 | 2026-08-28 | 前端集成完成：v0 设计（design tokens + shadcn/base-ui 原语 + 组件）全部接入，`next build` 通过；新增 D15（①做阅读生命周期）、D16（②砍 AiConnections）、D17（③砍 Topic.description）；落地 migration 0002、lib/data.ts、lib/ui-types.ts、lib/api.ts、login/auth-callback、theme-provider；zip/ 加入 tsconfig exclude |
 | 2026-08-28 | 新增 D18（多语言内容策略：原文保留 + AI 层中文）、D19（URL 类型嗅探，待定）；确认非文本/反爬网址走「显式降级 + 人工兜底」而非报错；`.npmrc` 移出 git 追踪（国内镜像仅本地用，Vercel 用官方 registry） |
+| 2026-08-28 | 前端补全讨论定案：新增 D20（中文化/命名）、D21（AI 关联走 B）、D22（空态策略）、D23（定位收着）；产出 [FRONTEND_COMPLETION.md](./FRONTEND_COMPLETION.md) 修改方案，待实施 |
+| 2026-08-28 | 前端补全已实施：空态矩阵、我的知识页、相关收藏、中文化全部落地，`next build` 通过；修复用户反馈 I6（收藏后跳转阅读页）、I7（侧栏计数经 `router.refresh` 同步）、I8（防重复收藏：客户端锁 + API 查重/23505 兜底 + migration 0003 唯一约束） |

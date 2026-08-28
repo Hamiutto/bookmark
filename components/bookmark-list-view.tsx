@@ -32,12 +32,18 @@ export function BookmarkListView({
   query,
   status,
   topic,
+  untagged,
+  noreason,
+  hasAny,
 }: {
   bookmarks: UiBookmark[]
   topics: UiTopic[]
   query: string
   status: string
   topic: string
+  untagged: boolean
+  noreason: boolean
+  hasAny: boolean
 }) {
   const router = useRouter()
   const [view, setView] = useState<'grid' | 'list'>('list')
@@ -64,6 +70,11 @@ export function BookmarkListView({
     router.push(makeHref({ q: '' }))
   }
 
+  function clearFilters() {
+    setDraft('')
+    router.push('/bookmarks')
+  }
+
   const activeStatus = STATUS_FILTERS.find((s) => s.value === status)?.value
 
   return (
@@ -72,7 +83,9 @@ export function BookmarkListView({
         <h1 className="text-xl font-semibold tracking-tight">收藏</h1>
         <p className="text-sm text-muted-foreground">
           共 {bookmarks.length} 条
-          {topic ? ` · Topic「${topic}」` : ''}
+          {topic ? ` · 主题「${topic}」` : ''}
+          {untagged ? ' · 无标签' : ''}
+          {noreason ? ' · 无收藏原因' : ''}
         </p>
       </div>
 
@@ -180,14 +193,26 @@ export function BookmarkListView({
           <EmptyMedia variant="icon">
             <Inbox />
           </EmptyMedia>
-          <EmptyTitle>没有匹配的收藏</EmptyTitle>
-          <EmptyDescription>
-            换个筛选条件，或者
-            <Link href="/new" className="underline underline-offset-4">
-              手动添加一条
-            </Link>
-            。
-          </EmptyDescription>
+          {hasAny ? (
+            <>
+              <EmptyTitle>没有找到匹配的收藏</EmptyTitle>
+              <EmptyDescription>换个筛选条件试试。</EmptyDescription>
+              <Button variant="outline" size="sm" onClick={clearFilters}>
+                清除筛选
+              </Button>
+            </>
+          ) : (
+            <>
+              <EmptyTitle>还没有收藏</EmptyTitle>
+              <EmptyDescription>
+                在首页粘贴第一个网址，或者
+                <Link href="/new" className="underline underline-offset-4">
+                  手动添加一条
+                </Link>
+                。
+              </EmptyDescription>
+            </>
+          )}
         </Empty>
       ) : view === 'grid' ? (
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-3">

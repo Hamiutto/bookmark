@@ -1,11 +1,10 @@
 'use client'
 
 import { useState } from 'react'
-import { Check, Link2, Loader2, Plus, Sparkles } from 'lucide-react'
+import { useRouter } from 'next/navigation'
+import { Link2, Loader2, Plus } from 'lucide-react'
 import { toast } from 'sonner'
 import { deleteBookmark, saveBookmark } from '@/lib/api'
-import { Badge } from '@/components/ui/badge'
-import { Button } from '@/components/ui/button'
 import {
   InputGroup,
   InputGroupAddon,
@@ -13,51 +12,50 @@ import {
   InputGroupInput,
 } from '@/components/ui/input-group'
 import { Kbd } from '@/components/ui/kbd'
-import { cn } from '@/lib/utils'
-
-type Phase = 'idle' | 'fetching' | 'done'
-
-const phaseCopy: Record<Exclude<Phase, 'idle'>, string> = {
-  fetching: '正在读取页面内容，AI 正在生成摘要与 Topic…',
-  done: '已收藏到知识库',
-}
 
 export function QuickSave() {
+  const router = useRouter()
   const [value, setValue] = useState('')
-  const [phase, setPhase] = useState<Phase>('idle')
-  const [tags, setTags] = useState<string[]>([])
-  const [lastId, setLastId] = useState<string | null>(null)
+  const [busy, setBusy] = useState(false)
 
   async function submit() {
-    if (!value.trim() || phase === 'fetching') return
-    setPhase('fetching')
+    const url = value.trim()
+    if (!url || busy) return
+    setBusy(true)
     try {
-      const res = await saveBookmark(value.trim())
-      setLastId(res.bookmark.id)
-      setTags(res.suggestedTags ?? [])
-      setPhase('done')
-      toast.success('已加入知识库', {
-        description: res.suggestedTags?.length
-          ? `AI 已生成摘要，并匹配了标签。`
-          : 'AI 已生成摘要与 Topic。',
-      })
+      const res = await saveBookmark(url)
+      router.push(`/bookmarks/${res.bookmark.id}`)
+      router.refresh()
+
+      if (res.existing) {
+        toast.info('已收藏过', {
+          description: '这篇之前已经收藏，为你打开原来的条目。',
+        })
+      } else {
+        toast.success('已收藏', {
+          description: res.suggestedTags?.length
+            ? 'AI 已生成摘要，并匹配了标签。'
+            : 'AI 已生成摘要与主题。',
+          action: {
+            label: '撤销',
+            onClick: () => {
+              deleteBookmark(res.bookmark.id)
+                .then(() => {
+                  router.push('/')
+                  router.refresh()
+                })
+                .catch(() => null)
+            },
+          },
+        })
+      }
     } catch (e) {
-      setPhase('idle')
+      setBusy(false)
       toast.error('收藏失败', {
         description: e instanceof Error ? e.message : '未知错误',
       })
     }
   }
-
-  async function undo() {
-    if (lastId) await deleteBookmark(lastId).catch(() => null)
-    setPhase('idle')
-    setValue('')
-    setTags([])
-    setLastId(null)
-  }
-
-  const busy = phase === 'fetching'
 
   return (
     <div className="flex w-full flex-col gap-2">
@@ -77,7 +75,7 @@ export function QuickSave() {
               submit()
             }
           }}
-          placeholder="粘贴任意网址，AI 会自动抓取标题、摘要与 Topic…"
+          placeholder="粘贴任意网址，AI 会自动抓取标题、摘要与主题…"
           aria-label="快速收藏网址"
           className="text-sm"
         />
@@ -99,39 +97,6 @@ export function QuickSave() {
           </InputGroupButton>
         </InputGroupAddon>
       </InputGroup>
-
-      <div
-        className={cn(
-          'flex items-center gap-2 overflow-hidden text-xs text-muted-foreground transition-all duration-300',
-          phase === 'idle' ? 'h-0 opacity-0' : 'h-6 opacity-100',
-        )}
-        aria-live="polite"
-      >
-        {phase === 'done' ? (
-          <Check className="size-3.5 text-primary" />
-        ) : (
-          <Sparkles className="size-3.5 animate-pulse text-primary" />
-        )}
-        <span>{phase === 'idle' ? '' : phaseCopy[phase]}</span>
-        {phase === 'done' && tags.length > 0 ? (
-          <div className="flex gap-1">
-            {tags.slice(0, 3).map((tag) => (
-              <Badge
-                key={tag}
-                variant="secondary"
-                className="font-mono text-[10px] font-normal"
-              >
-                {tag}
-              </Badge>
-            ))}
-          </div>
-        ) : null}
-        {phase === 'done' ? (
-          <Button variant="link" size="xs" className="h-auto p-0 text-xs" onClick={undo}>
-            撤销
-          </Button>
-        ) : null}
-      </div>
     </div>
   )
 }

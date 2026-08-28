@@ -37,7 +37,7 @@ export default function NewBookmarkPage() {
           description: '可以到详情页编辑补充正文。',
         })
       } else {
-        toast.success('已加入知识库')
+        toast.success('已收藏')
       }
       router.push(`/bookmarks/${res.bookmark.id}`)
       router.refresh()
@@ -54,7 +54,7 @@ export default function NewBookmarkPage() {
       <div className="flex flex-col gap-1">
         <h1 className="text-xl font-semibold tracking-tight">手动添加</h1>
         <p className="text-sm text-muted-foreground">
-          粘贴网址，AI 会自动抓取标题、摘要与 Topic。
+          粘贴网址，AI 会自动抓取标题、摘要与主题。
         </p>
       </div>
 

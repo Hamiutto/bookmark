@@ -103,15 +103,15 @@ export default function LoginPage() {
           <span className="flex size-10 items-center justify-center rounded-xl bg-primary text-primary-foreground">
             <Library className="size-5" />
           </span>
-          <h1 className="text-xl font-medium tracking-tight">Athenaeum</h1>
-          <p className="text-sm text-muted-foreground">把收藏变成自己的知识库</p>
+          <h1 className="text-xl font-medium tracking-tight">藏阅</h1>
+          <p className="text-sm text-muted-foreground">把值得回看的，收藏下来</p>
         </div>
 
         <Card className="shadow-none">
           <CardHeader>
             <CardTitle>{mode === 'signin' ? '登录' : '创建账号'}</CardTitle>
             <CardDescription>
-              {mode === 'signin' ? '使用邮箱和密码登录' : '注册一个账号，开始建立你的知识库'}
+              {mode === 'signin' ? '使用邮箱和密码登录' : '注册一个账号，开始建立你的收藏'}
             </CardDescription>
           </CardHeader>
           <CardContent>

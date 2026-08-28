@@ -20,11 +20,11 @@ import type { UiTopic } from '@/lib/ui-types'
 
 function primaryNav(stats: StatsData) {
   return [
-    { href: '/', label: 'Dashboard', icon: LayoutGrid },
-    { href: '/bookmarks', label: 'All Bookmarks', icon: Bookmark, meta: String(stats.total) },
-    { href: '/bookmarks?status=unread', label: '待阅读', icon: Inbox, meta: String(stats.unread) },
-    { href: '/bookmarks?status=dormant', label: 'Rediscover', icon: Compass, meta: String(stats.dormant) },
-    { href: '/topics', label: 'Tags / Topics', icon: Hash },
+    { href: '/', label: '阅览', icon: LayoutGrid },
+    { href: '/bookmarks', label: '收藏', icon: Bookmark, meta: String(stats.total) },
+    { href: '/bookmarks?status=unread', label: '待读', icon: Inbox, meta: String(stats.unread) },
+    { href: '/bookmarks?status=dormant', label: '重新发现', icon: Compass, meta: String(stats.dormant) },
+    { href: '/topics', label: '主题', icon: Hash },
   ]
 }
 
@@ -47,10 +47,10 @@ export function AppSidebar({
         </span>
         <div className="flex min-w-0 flex-col">
           <span className="truncate text-sm leading-tight font-medium tracking-tight">
-            Athenaeum
+            藏阅
           </span>
           <span className="truncate font-mono text-[10px] leading-tight tracking-wide text-muted-foreground uppercase">
-            知识库 · {stats.total} 条
+            收藏 {stats.total} 条
           </span>
         </div>
       </div>
@@ -89,7 +89,7 @@ export function AppSidebar({
         {topics.length > 0 ? (
           <div className="flex flex-col gap-1.5">
             <p className="px-2.5 font-mono text-[10px] tracking-widest text-muted-foreground/70 uppercase">
-              Topics
+              主题
             </p>
             <ul className="flex flex-col gap-0.5">
               {topics.map((topic) => (

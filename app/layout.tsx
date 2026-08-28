@@ -6,10 +6,10 @@ import "./globals.css";
 
 export const metadata: Metadata = {
   title: {
-    default: "Athenaeum · 个人知识库",
-    template: "%s · Athenaeum",
+    default: "藏阅 · 个人收藏",
+    template: "%s · 藏阅",
   },
-  description: "把收藏变成自己的知识库",
+  description: "把值得回看的，收藏下来",
 };
 
 export default function RootLayout({

@@ -126,6 +126,75 @@
 
 ---
 
+## I6 · 快速收藏后不跳转到阅读页
+
+| 字段 | 内容 |
+|---|---|
+| 状态 | 已修复 |
+| 类型 | 功能缺陷 |
+| 反馈日期 | 2026-08-28 |
+| 涉及文件 | [components/quick-save.tsx](../components/quick-save.tsx) |
+
+**反馈问题**：在「阅览」主页粘贴链接点「收藏」，弹窗提示「已收藏，AI 已生成摘要并匹配了标签」，但不会跳转到阅读页，看不到抓取到的正文；希望收藏后直接进入阅读界面（与「手动添加」一致）。
+
+**问题原因**：[components/quick-save.tsx](../components/quick-save.tsx) 的 `submit()` 成功后只 `setPhase('done')` + 弹 toast，没有 `router.push`；而 [app/(app)/new/page.tsx:42-43](../app/(app)/new/page.tsx#L42-L43) 收藏后会 `router.push('/bookmarks/{id}')` + `router.refresh()`，两处行为不一致。
+
+**修改方案**：
+1. `submit()` 成功后跳转 `/bookmarks/{id}`（用 `res.bookmark.id`）。
+2. 同时 `router.refresh()` 同步侧栏计数（见 I7）。
+3. 跳走后原来留在原地的「撤销」按钮会失效——改用 toast 挂「撤销」动作（点击则删除并退回，几秒不点则消失），保留一键反悔。
+
+**修复说明**：已实现。`submit()` 成功后 `router.push('/bookmarks/{id}')` + `router.refresh()`；「撤销」改由 toast 动作承载，点击删除该条并退回阅览页。
+
+---
+
+## I7 · 侧栏「收藏 / 待读」计数快速收藏后不同步
+
+| 字段 | 内容 |
+|---|---|
+| 状态 | 已修复 |
+| 类型 | 功能缺陷 |
+| 反馈日期 | 2026-08-28 |
+| 涉及文件 | [components/quick-save.tsx](../components/quick-save.tsx)、[app/(app)/layout.tsx](../app/(app)/layout.tsx) |
+
+**反馈问题**：快速收藏后，左侧栏的「收藏 / 待读」计数不更新；点进「收藏」页能看到新增的数据，但侧栏计数仍是旧值；回到「阅览」页整体统计已是新值，侧栏依旧旧值。而「手动添加」收藏后计数会正确 +1。
+
+**问题原因**：侧栏计数来自 [app/(app)/layout.tsx:9](../app/(app)/layout.tsx#L9) 这个**服务端组件**在整页加载时调用 `getStats()` 的结果，作为 prop 传给 `AppShell → AppSidebar`。在 Next.js App Router 里，**共享 layout 在客户端路由切换时被保留、不重新渲染**，所以 layout 里的 `stats` 不会随路由切换刷新；唯一能强制它重新取数的机制是 `router.refresh()`（或整页刷新）。本项目 [app/(app)/new/page.tsx:43](../app/(app)/new/page.tsx#L43)、[components/bookmark-detail-reader.tsx:224](../components/bookmark-detail-reader.tsx#L224)、[components/bookmark-edit-form.tsx:65](../components/bookmark-edit-form.tsx#L65) 都已调用 `router.refresh()`，唯独 [components/quick-save.tsx](../components/quick-save.tsx) 的 `submit()`（保存）与 `undo()`（撤销删除）没调，于是侧栏计数停滞。「手动添加」能同步，靠的是它那句 `router.refresh()`，**而非「跳转」本身**。
+
+**修改方案**：
+1. `quick-save.tsx` 的 `submit()` 成功后、`undo()` 删除后，各补一次 `router.refresh()`。
+2. 同类隐患（本次暂不处理，需先重构）：`bookmark-detail-reader.tsx` 的 `patch()`（标星 / 标记已读 / 存笔记）也未 `router.refresh()`，会导致「待读」计数在标记已读后不同步。但不能简单补 `router.refresh()`——详情页的服务端组件每次渲染都会调用 `getBookmark` → `bump_open_count`（打点打开次数 / 更新 `last_opened_at`），补上会让每次编辑都误增 `open_count`、扰乱「重新发现」的沉睡判定。正确做法是先把 `bump_open_count` 从 `getBookmark` 拆出来（改为客户端首次打开时打点），再在 `patch()` 里补 `router.refresh()`。
+3. 若后续数据交互变多，可把侧栏计数改成客户端态 + 统一失效（SWR/TanStack Query 或 context）；当前维持「服务端组件取数 + `router.refresh()` 兜底」即可。
+
+**修复说明**：已实现（收藏侧）。`quick-save.tsx` 的 `submit()` 成功后、撤销删除后各补 `router.refresh()`，侧栏计数实时同步。标记已读侧的 `patch()` 仍缺同步，需先重构 `bump_open_count`（见「修改方案」第 2 点），留待后续。
+
+---
+
+## I8 · 快速收藏可重复点击导致同一篇重复入库
+
+| 字段 | 内容 |
+|---|---|
+| 状态 | 已修复 |
+| 类型 | 功能缺陷 |
+| 反馈日期 | 2026-08-28 |
+| 涉及文件 | [components/quick-save.tsx](../components/quick-save.tsx)、[app/api/bookmarks/route.ts](../app/api/bookmarks/route.ts) |
+
+**反馈问题**：收藏后没有跳转，用户连续点击三次「收藏」，刷新后发现同一篇文章被收藏了三次。
+
+**问题原因**：两层——
+1. **客户端**：`submit()` 守卫 `if (!value.trim() || phase === 'fetching') return` 只挡 `fetching`、不挡 `done`；按钮 `disabled={!value.trim() || busy}`（`busy = phase === 'fetching'`），成功后 `phase='done'` 按钮重新可点，再次点击会再次提交（[quick-save.tsx:32、60、89](../components/quick-save.tsx#L32)）。
+2. **服务端**：[app/api/bookmarks/route.ts:128](../app/api/bookmarks/route.ts#L128) 直接 `.insert()`，**无去重、无 `(user_id, url)` 唯一约束、无 upsert**，三次请求各插一条。
+
+**修改方案**（三层，缺一不可）：
+1. **客户端锁死**：`submit()` 改为 `phase !== 'idle'` 就 return（`fetching`、`done` 都挡），成功后清空输入框；配合 I6 的跳转，连点窗口自然关闭。
+2. **数据库唯一约束**：给 `bookmarks` 加 `(user_id, url)` 唯一索引作为最终兜底，防跨标签页 / 并发 / 刷新造成的重复。
+3. **API 去重语义**：POST 先按 `canonical_url`（有则）否则 `url` 查重，已存在则返回已有条目（附 `existing: true`）而非再插；并 catch 唯一冲突（Postgres 23505）兜底竞态。
+   - 注：「同一篇」可能经不同 URL 进入（utm 参数、http/https、尾斜杠），建议用 `canonical_url` 优先 + url 归一化（去 `utm_*`、fragment、尾斜杠）来识别。
+
+**修复说明**：已实现。客户端 `submit()` 改为非 `idle` 即 return；服务端 POST 增加「预查 url → 抓取后按 canonical/final 查重 → 23505 唯一冲突兜底」，重复时返回 `existing: true`；新增迁移 `0003_dedupe.sql`（清理历史重复 + `(user_id, url)` 唯一约束）。
+
+---
+
 ## 已解决（历史）
 
 ### H1 · `.npmrc` 国内镜像导致 Vercel 构建受影响

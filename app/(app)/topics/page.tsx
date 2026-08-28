@@ -16,19 +16,19 @@ export default async function TopicsPage() {
       <div className="flex flex-col gap-1">
         <h1 className="text-xl font-semibold tracking-tight">主题与标签</h1>
         <p className="text-sm text-muted-foreground">
-          {topics.length} 个 Topic · {tags.length} 个标签 · 共 {stats.total} 条收藏
+          {topics.length} 个主题 · {tags.length} 个标签 · 共 {stats.total} 条收藏
         </p>
       </div>
 
       <section className="flex flex-col gap-4">
         <div className="flex items-center gap-2">
           <Layers className="size-4 text-muted-foreground" />
-          <h2 className="text-sm font-medium tracking-tight">Topic</h2>
+          <h2 className="text-sm font-medium tracking-tight">主题</h2>
         </div>
 
         {topics.length === 0 ? (
           <p className="text-sm text-muted-foreground">
-            还没有 Topic。收藏几篇文章后，AI 会自动归纳。
+            还没有主题。收藏几篇文章后，AI 会自动归纳。
           </p>
         ) : (
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">

@@ -6,13 +6,21 @@ import { BookmarkListView } from '@/components/bookmark-list-view'
 export default async function BookmarksPage({
   searchParams,
 }: {
-  searchParams: Promise<{ q?: string; status?: string; topic?: string }>
+  searchParams: Promise<{
+    q?: string
+    status?: string
+    topic?: string
+    untagged?: string
+    noreason?: string
+  }>
 }) {
   const user = await requireUser()
   const params = await searchParams
   const q = (params.q ?? '').trim()
   const status = params.status ?? ''
   const topic = params.topic ?? ''
+  const untagged = params.untagged === '1'
+  const noreason = params.noreason === '1'
 
   const [all, stats] = await Promise.all([getBookmarks(user.id), getStats(user.id)])
 
@@ -28,6 +36,8 @@ export default async function BookmarksPage({
     )
   }
   if (topic) list = list.filter((b) => b.topic === topic)
+  if (untagged) list = list.filter((b) => b.tags.length === 0)
+  if (noreason) list = list.filter((b) => !b.note)
   if (status === 'unread') list = list.filter((b) => b.readStatus === 'unread')
   else if (status === 'reading') list = list.filter((b) => b.readStatus === 'reading')
   else if (status === 'archived') list = list.filter((b) => b.readStatus === 'archived')
@@ -42,6 +52,9 @@ export default async function BookmarksPage({
       query={q}
       status={status}
       topic={topic}
+      untagged={untagged}
+      noreason={noreason}
+      hasAny={all.length > 0}
     />
   )
 }

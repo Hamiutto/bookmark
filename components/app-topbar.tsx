@@ -2,7 +2,7 @@
 
 import Link from 'next/link'
 import { usePathname, useRouter } from 'next/navigation'
-import { Bookmark, Compass, Hash, LayoutGrid, LogOut, Search } from 'lucide-react'
+import { Bookmark, BookOpen, Compass, Hash, LayoutGrid, LogOut, Search } from 'lucide-react'
 import { createClient } from '@/lib/supabase/client'
 import { Avatar, AvatarFallback } from '@/components/ui/avatar'
 import { Button } from '@/components/ui/button'
@@ -20,10 +20,10 @@ import { cn } from '@/lib/utils'
 import type { User } from '@supabase/supabase-js'
 
 const mobileNav = [
-  { href: '/', label: 'Dashboard', icon: LayoutGrid },
+  { href: '/', label: '阅览', icon: LayoutGrid },
   { href: '/bookmarks', label: '收藏', icon: Bookmark },
   { href: '/bookmarks?status=dormant', label: '重新发现', icon: Compass },
-  { href: '/topics', label: 'Topics', icon: Hash },
+  { href: '/topics', label: '主题', icon: Hash },
 ]
 
 function initials(email?: string) {
@@ -81,6 +81,10 @@ export function AppTopbar({ user }: { user: User }) {
               <DropdownMenuLabel className="truncate">{user.email}</DropdownMenuLabel>
             </DropdownMenuGroup>
             <DropdownMenuSeparator />
+            <DropdownMenuItem onClick={() => router.push('/knowledge')}>
+              <BookOpen />
+              我的知识
+            </DropdownMenuItem>
             <DropdownMenuItem onClick={signOut}>
               <LogOut />
               退出登录

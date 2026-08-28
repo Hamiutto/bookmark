@@ -130,7 +130,7 @@ export function BookmarkEditForm({
             </Field>
 
             <Field>
-              <FieldLabel htmlFor="edit-topic">Topic</FieldLabel>
+              <FieldLabel htmlFor="edit-topic">主题</FieldLabel>
               <Input
                 id="edit-topic"
                 value={topic}

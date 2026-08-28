@@ -5,10 +5,10 @@ import type { StatsData } from '@/lib/data'
 export function StatsOverview({ stats }: { stats: StatsData }) {
   const items = [
     {
-      label: 'Total Bookmarks',
+      label: '收藏总数',
       value: stats.total,
       icon: Layers,
-      hint: '累计收藏',
+      hint: '自加入以来',
     },
     {
       label: '本周新增',

@@ -2,6 +2,8 @@ export type SaveResult = {
   bookmark: { id: string };
   suggestedTags?: string[];
   fetchError?: string | null;
+  /** true 表示该 URL 之前已收藏，本次直接返回已有条目（未重复入库） */
+  existing?: boolean;
 };
 
 /** POST /api/bookmarks —— 抓取 + AI 增强 + 入库 */

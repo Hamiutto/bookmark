@@ -1,28 +1,46 @@
 import Link from 'next/link'
-import { ArrowRight, Inbox } from 'lucide-react'
+import { ArrowRight } from 'lucide-react'
 import { requireUser } from '@/lib/auth'
-import { getBookmarks, getStats } from '@/lib/data'
+import { getBookmarks, getDashboardRelated, getStats } from '@/lib/data'
 import { isDormant } from '@/lib/format'
 import { BookmarkCard } from '@/components/bookmark-card'
 import { Button } from '@/components/ui/button'
-import {
-  Empty,
-  EmptyDescription,
-  EmptyMedia,
-  EmptyTitle,
-} from '@/components/ui/empty'
 import { QuickSave } from '@/components/quick-save'
 import { RediscoverStrip } from '@/components/rediscover-strip'
 import { StatsOverview } from '@/components/stats-overview'
 import { TopicDistribution } from '@/components/topic-distribution'
+import { DashboardOnboarding } from '@/components/dashboard-onboarding'
+import { DashboardRelated } from '@/components/dashboard-related'
+
+const TAGLINES = [
+  '把值得回看的，收藏下来',
+  '收藏，然后重新读起',
+  '存下此刻想读的，留给以后的自己',
+  '把散落的网页，收成自己的空间',
+  '好内容，值得被好好收着',
+]
+
+function taglineFor(userId: string): string {
+  let hash = 0
+  for (let i = 0; i < userId.length; i++) {
+    hash = (hash * 31 + userId.charCodeAt(i)) >>> 0
+  }
+  return TAGLINES[hash % TAGLINES.length]
+}
 
 export default async function DashboardPage() {
   const user = await requireUser()
-  const [bookmarks, stats] = await Promise.all([
+  const [bookmarks, stats, related] = await Promise.all([
     getBookmarks(user.id),
     getStats(user.id),
+    getDashboardRelated(user.id),
   ])
 
+  if (bookmarks.length === 0) {
+    return <DashboardOnboarding />
+  }
+
+  const tagline = taglineFor(user.id)
   const dormant = bookmarks.filter((b) => isDormant(b.lastViewedAt, b.savedAt)).slice(0, 6)
   const recent = bookmarks.slice(0, 6)
 
@@ -31,9 +49,7 @@ export default async function DashboardPage() {
       <section className="flex flex-col gap-4">
         <div className="flex flex-col gap-1">
           <h1 className="text-2xl font-semibold tracking-tight">欢迎回来</h1>
-          <p className="text-sm text-muted-foreground">
-            把散落的网页，变成可以随时回来的知识库。
-          </p>
+          <p className="text-sm text-muted-foreground">{tagline}</p>
         </div>
         <QuickSave />
       </section>
@@ -55,40 +71,24 @@ export default async function DashboardPage() {
             </Link>
           </div>
 
-          {recent.length === 0 ? (
-            <Empty className="rounded-xl border bg-card py-12">
-              <EmptyMedia variant="icon">
-                <Inbox />
-              </EmptyMedia>
-              <EmptyTitle>还没有收藏</EmptyTitle>
-              <EmptyDescription>
-                在上方粘贴第一个网址，或用
-                <Link href="/new" className="underline underline-offset-4">
-                  手动添加
-                </Link>
-                。
-              </EmptyDescription>
-            </Empty>
-          ) : (
-            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-              {recent.map((bookmark) => (
-                <BookmarkCard key={bookmark.id} bookmark={bookmark} />
-              ))}
-            </div>
-          )}
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+            {recent.map((bookmark) => (
+              <BookmarkCard key={bookmark.id} bookmark={bookmark} />
+            ))}
+          </div>
         </section>
 
         <TopicDistribution topics={stats.topics} />
       </div>
 
-      {bookmarks.length > 0 ? (
-        <div className="flex justify-center">
-          <Button variant="outline" nativeButton={false} render={<Link href="/bookmarks" />}>
-            查看全部收藏
-            <ArrowRight data-icon="inline-end" />
-          </Button>
-        </div>
-      ) : null}
+      <DashboardRelated items={related} />
+
+      <div className="flex justify-center">
+        <Button variant="outline" nativeButton={false} render={<Link href="/bookmarks" />}>
+          查看全部收藏
+          <ArrowRight data-icon="inline-end" />
+        </Button>
+      </div>
     </div>
   )
 }
