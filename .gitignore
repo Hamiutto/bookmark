@@ -37,6 +37,9 @@ yarn-error.log*
 .env*
 !.env.example
 
+# npm registry mirror (local-only, China network; Vercel uses default registry)
+.npmrc
+
 # vercel
 .vercel
 
