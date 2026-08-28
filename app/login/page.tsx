@@ -13,15 +13,24 @@ import {
   CardHeader,
   CardTitle,
 } from '@/components/ui/card'
-import { Field, FieldGroup, FieldLabel } from '@/components/ui/field'
+import { Field, FieldDescription, FieldGroup, FieldLabel } from '@/components/ui/field'
 import { Input } from '@/components/ui/input'
 
 function translateError(message: string) {
   if (/invalid login credentials/i.test(message)) return '邮箱或密码错误'
   if (/already registered/i.test(message)) return '该邮箱已注册，请直接登录'
-  if (/password/i.test(message)) return '密码至少需要 6 位'
   if (/email not confirmed/i.test(message)) return '邮箱尚未确认，请先查收确认邮件'
   return message
+}
+
+/** 密码复杂度校验：≥8 位，且同时包含大写、小写、数字、特殊符号 */
+function validatePassword(password: string): string | null {
+  if (password.length < 8) return '密码至少需要 8 位'
+  if (!/[a-z]/.test(password)) return '密码需包含小写字母'
+  if (!/[A-Z]/.test(password)) return '密码需包含大写字母'
+  if (!/\d/.test(password)) return '密码需包含数字'
+  if (!/[^A-Za-z0-9]/.test(password)) return '密码需包含特殊符号'
+  return null
 }
 
 export default function LoginPage() {
@@ -29,12 +38,29 @@ export default function LoginPage() {
   const [mode, setMode] = useState<'signin' | 'signup'>('signin')
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
+  const [confirmPassword, setConfirmPassword] = useState('')
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  const [success, setSuccess] = useState<string | null>(null)
 
   async function submit(e: React.FormEvent) {
     e.preventDefault()
     setError(null)
+    setSuccess(null)
+
+    // 注册前先做前端校验：密码复杂度 + 两次输入一致
+    if (mode === 'signup') {
+      const pwError = validatePassword(password)
+      if (pwError) {
+        setError(pwError)
+        return
+      }
+      if (password !== confirmPassword) {
+        setError('两次输入的密码不一致')
+        return
+      }
+    }
+
     setLoading(true)
     const supabase = createClient()
     const { data, error: authError } =
@@ -52,9 +78,17 @@ export default function LoginPage() {
       return
     }
 
-    // 邮箱确认开启时，注册不会立即返回 session
-    if (mode === 'signup' && !data.session) {
-      setError('注册成功，请查收确认邮件后登录')
+    if (mode === 'signup') {
+      // 邮箱验证关闭时 signUp 会立即返回 session，这里清掉，做到「注册 ≠ 登录」
+      if (data.session) {
+        await supabase.auth.signOut()
+        setSuccess('注册成功，请登录')
+      } else {
+        setSuccess('注册成功，请查收确认邮件后登录')
+      }
+      setMode('signin')
+      setPassword('')
+      setConfirmPassword('')
       return
     }
 
@@ -104,13 +138,34 @@ export default function LoginPage() {
                     onChange={(e) => setPassword(e.target.value)}
                     placeholder="••••••••"
                     autoComplete={mode === 'signin' ? 'current-password' : 'new-password'}
-                    minLength={6}
                     required
                   />
+                  {mode === 'signup' ? (
+                    <FieldDescription className="text-[11px]">
+                      至少 8 位，且包含大写、小写字母、数字与特殊符号
+                    </FieldDescription>
+                  ) : null}
                 </Field>
+                {mode === 'signup' ? (
+                  <Field>
+                    <FieldLabel htmlFor="confirmPassword">确认密码</FieldLabel>
+                    <Input
+                      id="confirmPassword"
+                      type="password"
+                      value={confirmPassword}
+                      onChange={(e) => setConfirmPassword(e.target.value)}
+                      placeholder="••••••••"
+                      autoComplete="new-password"
+                      required
+                    />
+                  </Field>
+                ) : null}
               </FieldGroup>
 
               {error ? <p className="text-xs text-destructive">{error}</p> : null}
+              {success ? (
+                <p className="text-xs text-emerald-600 dark:text-emerald-400">{success}</p>
+              ) : null}
 
               <Button type="submit" disabled={loading} className="w-full">
                 {loading ? <Loader2 className="animate-spin" data-icon="inline-start" /> : null}
@@ -124,6 +179,7 @@ export default function LoginPage() {
               onClick={() => {
                 setMode(mode === 'signin' ? 'signup' : 'signin')
                 setError(null)
+                setSuccess(null)
               }}
               className="text-xs text-muted-foreground underline decoration-border underline-offset-4 hover:text-foreground"
             >

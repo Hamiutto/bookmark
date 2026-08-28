@@ -83,6 +83,7 @@ export function BookmarkEditForm({
             type="button"
             variant="ghost"
             size="sm"
+            nativeButton={false}
             render={<Link href={`/bookmarks/${bookmark.id}`} />}
           >
             取消

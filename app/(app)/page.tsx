@@ -83,7 +83,7 @@ export default async function DashboardPage() {
 
       {bookmarks.length > 0 ? (
         <div className="flex justify-center">
-          <Button variant="outline" render={<Link href="/bookmarks" />}>
+          <Button variant="outline" nativeButton={false} render={<Link href="/bookmarks" />}>
             查看全部收藏
             <ArrowRight data-icon="inline-end" />
           </Button>

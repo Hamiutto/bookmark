@@ -139,6 +139,7 @@ export function BookmarkListView({
                 key={s.value || 'all'}
                 variant={active ? 'secondary' : 'ghost'}
                 size="xs"
+                nativeButton={false}
                 render={<Link href={makeHref({ status: s.value })} />}
               >
                 {s.label}

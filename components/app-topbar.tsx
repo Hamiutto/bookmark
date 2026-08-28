@@ -10,6 +10,7 @@ import { Kbd } from '@/components/ui/kbd'
 import {
   DropdownMenu,
   DropdownMenuContent,
+  DropdownMenuGroup,
   DropdownMenuItem,
   DropdownMenuLabel,
   DropdownMenuSeparator,
@@ -66,6 +67,7 @@ export function AppTopbar({ user }: { user: User }) {
 
         <DropdownMenu>
           <DropdownMenuTrigger
+            nativeButton={false}
             render={
               <Avatar className="size-7">
                 <AvatarFallback className="bg-primary/10 font-mono text-[10px] text-primary">
@@ -75,7 +77,9 @@ export function AppTopbar({ user }: { user: User }) {
             }
           />
           <DropdownMenuContent align="end" className="w-48">
-            <DropdownMenuLabel className="truncate">{user.email}</DropdownMenuLabel>
+            <DropdownMenuGroup>
+              <DropdownMenuLabel className="truncate">{user.email}</DropdownMenuLabel>
+            </DropdownMenuGroup>
             <DropdownMenuSeparator />
             <DropdownMenuItem onClick={signOut}>
               <LogOut />

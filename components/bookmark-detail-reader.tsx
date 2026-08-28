@@ -235,7 +235,7 @@ export function BookmarkDetailReader({
       {/* 正文区 */}
       <div className="flex min-w-0 flex-1 flex-col gap-4">
         <div className="flex items-center gap-2">
-          <Button variant="ghost" size="sm" render={<Link href="/bookmarks" />}>
+          <Button variant="ghost" size="sm" nativeButton={false} render={<Link href="/bookmarks" />}>
             <ArrowLeft data-icon="inline-start" />
             返回
           </Button>
@@ -252,6 +252,7 @@ export function BookmarkDetailReader({
               variant="ghost"
               size="icon-sm"
               aria-label="编辑"
+              nativeButton={false}
               render={<Link href={`/bookmarks/${bookmark.id}/edit`} />}
             >
               <Pencil />
