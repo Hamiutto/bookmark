@@ -42,6 +42,8 @@
 | D15 | 阅读生命周期字段 | **纳入 MVP**：`starred` / `read_status` / `progress` / `reading_minutes` | v0 前端自带「星标 / 阅读状态 / 进度」设计，后端只加 4 个字段 + 1 个索引，成本低、让「收藏→读完」闭环更完整 | 已定 |
 | D16 | AI 知识图谱（AiConnections） | **砍掉**，改用既有「相关收藏」 | 图谱需 embedding/pgvector，成本高且与 D14 重复；相关收藏已覆盖「发现关联」诉求 | 已定 |
 | D17 | Topic.description 字段 | **砍掉** | topic 是粗粒度主题词（纯字符串）即可，无需描述；配色用 `toneForTopic` 哈希稳定映射 | 已定 |
+| D18 | 多语言内容策略 | 原文（标题/正文/URL）**保留原语言不翻译**；AI 理解层统一中文（摘要 `ai_summary`、主题 `topic`）；标签建议中文为主、专有名词保留英文 | Postgres `text` 是 UTF-8，多语言/emoji 存储无碍；翻译全文贵且失真，原文可回溯；`topic` 归一成中文后，跨语言「相关收藏」天然成立；唯一缺口是跨语言搜索（现状 `ilike` 子串匹配），留 Phase 3 pgvector | 已定（标签 prompt 待微调一行） |
+| D19 | URL 类型嗅探 | 保存前按 URL 扩展名（.mp4/.jpg/.pdf 等）预判非文本目标，命中则跳过抓取正文、直接 `manual` 模式 | 把「非文本链接等 9s 才发现抓不到」变成「秒判、进手动补充」；改动小，体验更干脆 | 待定（建议做） |
 
 ## 4. 已明确的核心思想
 
@@ -92,3 +94,4 @@
 | 2026-08-27 | 新增 D13（Dashboard/重新发现）、D14（相关收藏轻量关联）；引入 PRODUCT_VISION.md 未来演进愿景；数据模型加 topic、last_opened_at、open_count |
 | 2026-08-28 | 后端开发完成：抓取链路 / 质量评分 / AI 增强 / API 路由 / 登录 session 全部实现，`next build` 零警告通过；middleware→proxy 迁移（Next 16 弃用约定）；补 README、改包名 bookmark-app、修 .gitignore |
 | 2026-08-28 | 前端集成完成：v0 设计（design tokens + shadcn/base-ui 原语 + 组件）全部接入，`next build` 通过；新增 D15（①做阅读生命周期）、D16（②砍 AiConnections）、D17（③砍 Topic.description）；落地 migration 0002、lib/data.ts、lib/ui-types.ts、lib/api.ts、login/auth-callback、theme-provider；zip/ 加入 tsconfig exclude |
+| 2026-08-28 | 新增 D18（多语言内容策略：原文保留 + AI 层中文）、D19（URL 类型嗅探，待定）；确认非文本/反爬网址走「显式降级 + 人工兜底」而非报错；`.npmrc` 移出 git 追踪（国内镜像仅本地用，Vercel 用官方 registry） |

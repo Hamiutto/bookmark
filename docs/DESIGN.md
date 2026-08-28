@@ -126,6 +126,8 @@ create policy "own bookmark_tags" on bookmark_tags
 
 > **阅读生命周期（migration 0002）**：在 0001 基础上新增 `starred boolean`、`read_status text`（unread/reading/archived）、`progress int`（0–100）、`reading_minutes int`，并加 `(user_id, read_status)` 索引，用于详情页「星标 / 待读 / 阅读中 / 已读完 / 进度」。
 
+> **多语言内容策略（D18）**：原文（标题/正文/URL）保留原语言不翻译；AI 摘要 `ai_summary` 与主题 `topic` 统一中文输出（现有 prompt 已强制），标签建议中文为主、专有名词保留英文（prompt 待微调一行）。Postgres `text` 为 UTF-8，多语言存储无碍；`topic` 归一成中文后，跨语言「相关收藏」天然成立；跨语言搜索留 Phase 3 语义搜索。
+
 ## 5. API 设计
 
 > 所有 `/api/bookmarks`、`/api/tags` 路由需校验登录 session，未登录返回 401；数据按 `user_id` 隔离（RLS 自动处理）。
@@ -172,6 +174,8 @@ POST /api/bookmarks { url }
   9. （增强层）LLM 生成摘要 aiSummary + 建议标签 suggestedTags + 主题 topic；失败/未配 key 则置空，不中断
   10. 落库（带 user_id）→ 返回
 ```
+
+> **URL 类型嗅探（D19 待定）**：在 `fetch` 前先按 URL 扩展名（.mp4/.jpg/.pdf 等）预判「视频/图片/文件」等非文本目标，命中则跳过抓取正文、直接置 `source_status = 'manual'`，把「非文本链接等 9s 才发现抓不到」变成「秒判、进手动补充」。
 
 > **关联在保存时算好**：`topic` + 标签在保存时落库；「相关收藏」查询时按「同主题 ∨ 共享标签 ∨ 同域名」规则拼装，不二次调 LLM。
 
@@ -320,7 +324,7 @@ bookmark-app/
 
 - **Phase 1（本期）**：邮箱登录 + 核心收藏 + Markdown + 标签/搜索 + 增删改 + AI 摘要/标签/主题 + Dashboard/重新发现 + 相关收藏（轻量关联）。
 - **Phase 2**：**浏览器插件一键收藏**（插件内 Readability→Turndown→POST 同一套 API）；找回密码、OAuth 第三方登录等进阶账号能力；「今日重新发现」每日模块。
-- **Phase 3**：语义搜索 + 内容聚类 + 知识网络（embedding + pgvector）；Postgres 全文检索、导入浏览器书签、导出 .md。
+- **Phase 3**：语义搜索（含**跨语言**：多语言 embedding 统一向量空间，中文查询命中英文内容）+ 内容聚类 + 知识网络（embedding + pgvector）；Postgres 全文检索、导入浏览器书签、导出 .md。
 - **Phase 4**：Playwright 抓 JS 站、封面图、更精细的 AI 摘要/打标签；Personal Knowledge Assistant（基于个人收藏的对话问答）。
 - **Phase 5**：移动端/PWA、协作共享、RSS 订阅。
 
