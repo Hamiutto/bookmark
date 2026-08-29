@@ -2,10 +2,9 @@
 
 import Link from 'next/link'
 import { usePathname, useRouter } from 'next/navigation'
-import { Bookmark, BookOpen, Compass, Hash, LayoutGrid, LogOut, Search } from 'lucide-react'
+import { Bookmark, BookOpen, Hash, LayoutGrid, LogOut, Search } from 'lucide-react'
 import { createClient } from '@/lib/supabase/client'
 import { Avatar, AvatarFallback } from '@/components/ui/avatar'
-import { Button } from '@/components/ui/button'
 import { Kbd } from '@/components/ui/kbd'
 import {
   DropdownMenu,
@@ -22,7 +21,6 @@ import type { User } from '@supabase/supabase-js'
 const mobileNav = [
   { href: '/', label: '阅览', icon: LayoutGrid },
   { href: '/bookmarks', label: '收藏', icon: Bookmark },
-  { href: '/bookmarks?status=dormant', label: '重新发现', icon: Compass },
   { href: '/topics', label: '主题', icon: Hash },
 ]
 
@@ -55,15 +53,6 @@ export function AppTopbar({ user }: { user: User }) {
         </Link>
 
         <div className="flex-1" />
-
-        <Button
-          variant="outline"
-          size="sm"
-          nativeButton={false}
-          render={<Link href="/new" />}
-        >
-          手动添加
-        </Button>
 
         <DropdownMenu>
           <DropdownMenuTrigger

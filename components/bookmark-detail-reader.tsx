@@ -523,7 +523,7 @@ export function BookmarkDetailReader({
       </div>
 
       {/* 侧栏 */}
-      <aside className="flex w-full shrink-0 flex-col gap-4 lg:sticky lg:top-20 lg:w-80">
+      <aside className="flex w-full shrink-0 flex-col gap-4 lg:sticky lg:top-20 lg:max-h-[calc(100svh-5rem)] lg:w-80 lg:overflow-y-auto lg:overscroll-contain lg:pb-4 lg:pr-1">
         <Card className="shadow-none">
           <CardHeader>
             <CardTitle className="text-sm">阅读状态</CardTitle>
@@ -574,7 +574,7 @@ export function BookmarkDetailReader({
               value={note}
               onChange={(e) => setNote(e.target.value)}
               placeholder="例如：这篇讲的是 agent 编排的三种模式，下周汇报前重读…"
-              className="min-h-24 text-sm"
+              className="max-h-[38svh] min-h-28 resize-y overflow-y-auto text-sm"
             />
             <div className="flex justify-end">
               <Button size="sm" variant="secondary" disabled={saving} onClick={saveNote}>

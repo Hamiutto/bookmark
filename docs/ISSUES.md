@@ -349,6 +349,99 @@
 
 ---
 
+## I15 · 右侧栏自然展开后，长文后半段无法随手记笔记
+
+| 字段 | 内容 |
+|---|---|
+| 状态 | 已修复 |
+| 类型 | 需求缺口 |
+| 反馈日期 | 2026-08-29 |
+| 涉及文件 | [components/bookmark-detail-reader.tsx](../components/bookmark-detail-reader.tsx)、[docs/DECISIONS.md](../docs/DECISIONS.md)、[docs/DESIGN.md](../docs/DESIGN.md) |
+
+**反馈问题**：右侧栏自然展开后，阅读到文章后半段时右侧笔记区域会随页面滚到上方，无法继续边读边记。用户期望右侧高度可以自然扩展，但核心笔记能力又要一直看得到。
+
+**问题原因**：把整个右侧栏作为一个普通自然流或一个整体 sticky 都不理想：普通自然流会让笔记在长文后半段消失；整体 sticky 一旦内容超过视口，又会出现裁切、内部滚动或相关收藏被挤压。真正的高频区域是「阅读状态 + 我的笔记」，低频浏览区域是「它与什么有关」，两者需要不同滚动策略。
+
+**修改方案**：
+1. 将详情页右侧栏拆为两层。
+2. 上方「阅读状态 + 我的笔记」作为桌面端 sticky 工具区，固定在顶栏下方，保证长文阅读过程中始终可用。
+3. 笔记 textarea 设定合理最小高度与最大视口高度，长笔记由 textarea 自身滚动，保存按钮不被挤出。
+4. 下方「它与什么有关」作为普通内容自然展开，不进入 sticky 工具区，也不被小滚动容器裁切。
+
+**修复说明**：已实现。长文后半段仍可看到阅读状态和笔记输入；相关收藏继续随页面自然展开。
+
+**补充说明（2026-08-29）**：用户对齐 v0 参考后确认期望不是两层拆分，而是整条右侧栏 sticky + 右栏内部滚动。当前实现已由 I16 替代。
+
+---
+
+## I16 · 右侧栏需要 v0 式整栏 sticky，而不是拆层固定
+
+| 字段 | 内容 |
+|---|---|
+| 状态 | 已修复 |
+| 类型 | 需求缺口 |
+| 反馈日期 | 2026-08-29 |
+| 涉及文件 | [components/bookmark-detail-reader.tsx](../components/bookmark-detail-reader.tsx)、[docs/DECISIONS.md](../docs/DECISIONS.md)、[docs/DESIGN.md](../docs/DESIGN.md)、[docs/ISSUES.md](../docs/ISSUES.md) |
+
+**反馈问题**：用户用 v0 截图说明期望效果：详情页刚进入时右侧栏按页面自然位置显示，上方可以有空位；页面下滑到一定位置后右侧栏吸附在顶栏下方并保持可见；右侧栏本身可以滚动，阅读状态、笔记、相关收藏都在同一条右栏内。
+
+**问题原因**：I15 的两层方案虽然保证笔记常驻，但把相关收藏拆出了 sticky 右栏，和 v0 参考里的整栏滚动模型不一致。用户要的是 `position: sticky` 的正常触顶吸附行为，而不是 `fixed` 或只固定上半部分。
+
+**修改方案**：
+1. 把「阅读状态」「我的笔记」「它与什么有关」重新放回同一个右侧 `aside`。
+2. 右侧 `aside` 使用 `lg:sticky lg:top-20`，让它在滚到顶栏下方时吸附。
+3. 设置 `lg:max-h-[calc(100svh-5rem)] lg:overflow-y-auto lg:pb-4 lg:pr-1`，内容过高时右栏内部滚动，并留出底部空间避免卡片被裁切。
+4. textarea 保持 `max-h-[38svh] min-h-28 overflow-y-auto`，长笔记在输入框内部滚动，保存按钮仍可见。
+
+**修复说明**：已实现。右侧栏恢复为整栏 sticky，滚动行为与 v0 参考一致；右栏内容过高时可在右栏内部滚动查看。
+
+---
+
+## I17 · 详情页右侧栏 sticky 写了但下滑后仍消失
+
+| 字段 | 内容 |
+|---|---|
+| 状态 | 已修复 |
+| 类型 | 功能缺陷 |
+| 反馈日期 | 2026-08-29 |
+| 涉及文件 | [components/app-shell.tsx](../components/app-shell.tsx)、[components/bookmark-detail-reader.tsx](../components/bookmark-detail-reader.tsx)、[docs/DECISIONS.md](../docs/DECISIONS.md)、[docs/DESIGN.md](../docs/DESIGN.md) |
+
+**反馈问题**：重新 `npm run dev` 后进入详情页，向下滚动文章时右侧栏没有像 v0 参考那样吸附在顶栏下方，而是跟随页面滚走，读到后面看不到右侧栏。
+
+**问题原因**：详情页右侧 `aside` 已有 `lg:sticky lg:top-20`，但外层 [components/app-shell.tsx](../components/app-shell.tsx) 的 `main` 设置了 `overflow-x-hidden`。CSS `position: sticky` 会受最近带 overflow 的祖先容器影响，导致 sticky 的参照边界不再是预期的浏览器视口，表现为右侧栏不触顶吸附。
+
+**修改方案**：
+1. 移除 `AppShell` 中 `main` 的全局 `overflow-x-hidden`。
+2. 保留详情页右侧栏的 `lg:sticky lg:top-20 lg:max-h-[calc(100svh-5rem)] lg:overflow-y-auto`。
+3. 横向溢出不在全局 main 上隐藏，改由 Markdown 代码块、表格和原文 `<pre>` 等局部容器处理。
+
+**修复说明**：已实现。`main` 不再设置全局 overflow，详情页右侧栏可以按 v0 式 sticky 参照视口吸附。
+
+---
+
+## I18 · 首页信息偏空且导航入口重复
+
+| 字段 | 内容 |
+|---|---|
+| 状态 | 已修复 |
+| 类型 | 需求缺口 |
+| 反馈日期 | 2026-08-29 |
+| 涉及文件 | [app/(app)/page.tsx](../app/(app)/page.tsx)、[components/app-topbar.tsx](../components/app-topbar.tsx)、[components/app-sidebar.tsx](../components/app-sidebar.tsx)、[components/bookmark-list-view.tsx](../components/bookmark-list-view.tsx)、[docs/DECISIONS.md](../docs/DECISIONS.md)、[docs/DESIGN.md](../docs/DESIGN.md)、[docs/ISSUES.md](../docs/ISSUES.md) |
+
+**反馈问题**：Dashboard 首页希望像 v0 预览一样加入日期与更饱满的文案；顶栏「手动添加」和 QuickSave/详情页补全工作流重复；左侧栏「待读」「重新发现」「星标」本质上只是收藏页筛选，和收藏页内状态切换重复，且从这些入口进入时侧栏高亮仍停在「收藏」上，容易显得不一致。
+
+**问题原因**：首页首屏只显示固定欢迎语，未充分利用已有统计数据表达当前收藏状态；主导航同时承载页面入口与列表筛选，导致信息架构混杂；侧栏 active 逻辑只按 `pathname` 判断，无法自然表达 query 参数筛选项。
+
+**修改方案**：
+1. Dashboard 有数据时展示日期线、动态收藏摘要和原有 QuickSave，不伪造示例内容。
+2. 顶栏与收藏列表全空态移除「手动添加」入口，保留 `/new` 页面作为隐藏备用表单。
+3. 桌面侧栏与移动导航统一收敛为「阅览 / 收藏 / 主题」三项主入口。
+4. 待读、重新发现、星标继续保留在收藏页内部筛选中，进入 `/bookmarks?status=...` 时主导航高亮「收藏」即可。
+
+**修复说明**：已实现。首页更像一个基于真实收藏数据的工作台；主导航不再重复暴露同一列表页的状态筛选，移动端导航也同步精简；收藏列表全空态改为引导回阅览页 QuickSave。
+
+---
+
 ## 已解决（历史）
 
 ### H1 · `.npmrc` 国内镜像导致 Vercel 构建受影响

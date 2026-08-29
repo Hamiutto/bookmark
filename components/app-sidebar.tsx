@@ -5,18 +5,14 @@ import Link from 'next/link'
 import { usePathname } from 'next/navigation'
 import {
   Bookmark,
-  Compass,
   Hash,
-  Inbox,
   LayoutGrid,
   Library,
   PanelLeftClose,
   PanelLeftOpen,
-  Star,
 } from 'lucide-react'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
-import { Separator } from '@/components/ui/separator'
 import { toneClass } from '@/lib/format'
 import { cn } from '@/lib/utils'
 import type { StatsData, TagData } from '@/lib/data'
@@ -26,8 +22,6 @@ function primaryNav(stats: StatsData) {
   return [
     { href: '/', label: '阅览', icon: LayoutGrid },
     { href: '/bookmarks', label: '收藏', icon: Bookmark, meta: String(stats.total) },
-    { href: '/bookmarks?status=unread', label: '待读', icon: Inbox, meta: String(stats.unread) },
-    { href: '/bookmarks?status=dormant', label: '重新发现', icon: Compass, meta: String(stats.dormant) },
     { href: '/topics', label: '主题', icon: Hash },
   ]
 }
@@ -108,7 +102,7 @@ export function AppSidebar({
               const isActive =
                 item.href === '/'
                   ? pathname === '/'
-                  : pathname.startsWith(item.href.split('?')[0]) && !item.href.includes('?')
+                  : pathname === item.href || pathname.startsWith(`${item.href}/`)
               return (
                 <li key={item.label}>
                   <Link
@@ -184,21 +178,6 @@ export function AppSidebar({
             </div>
           ) : null}
         </nav>
-
-        <div className="flex flex-col gap-3 px-3 pb-3">
-          <Separator className="bg-sidebar-border" />
-          <Link
-            href="/bookmarks?status=starred"
-            title={collapsed ? '星标' : undefined}
-            className={cn(
-              'flex h-8 items-center rounded-md text-sm text-muted-foreground transition-colors hover:bg-sidebar-accent/60 hover:text-sidebar-accent-foreground',
-              collapsed ? 'justify-center px-0' : 'gap-2.5 px-2.5',
-            )}
-          >
-            <Star className="size-4 shrink-0" />
-            <span className={cn('flex-1 truncate', collapsed && 'sr-only')}>星标</span>
-          </Link>
-        </div>
       </aside>
       <div
         aria-hidden

@@ -11,6 +11,7 @@ import { StatsOverview } from '@/components/stats-overview'
 import { TopicDistribution } from '@/components/topic-distribution'
 import { DashboardOnboarding } from '@/components/dashboard-onboarding'
 import { DashboardRelated } from '@/components/dashboard-related'
+import type { StatsData } from '@/lib/data'
 
 const TAGLINES = [
   '把值得回看的，收藏下来',
@@ -28,6 +29,32 @@ function taglineFor(userId: string): string {
   return TAGLINES[hash % TAGLINES.length]
 }
 
+function dashboardDate(now = new Date()): string {
+  const parts = new Intl.DateTimeFormat('zh-CN', {
+    timeZone: 'Asia/Shanghai',
+    year: 'numeric',
+    month: 'numeric',
+    day: 'numeric',
+    weekday: 'long',
+  }).formatToParts(now)
+
+  const value = (type: Intl.DateTimeFormatPartTypes) =>
+    parts.find((part) => part.type === type)?.value ?? ''
+
+  return `${value('year')} 年 ${value('month')} 月 ${value('day')} 日 · ${value('weekday')}`
+}
+
+function dashboardSummary(stats: StatsData): string {
+  const weekly =
+    stats.thisWeek > 0 ? `本周新增 ${stats.thisWeek} 条收藏` : '本周还没有新增收藏'
+  const unread =
+    stats.unread > 0 ? `还有 ${stats.unread} 条内容等你读` : '当前没有待读内容'
+  const topics =
+    stats.topics.length > 0 ? `已归入 ${stats.topics.length} 个主题` : '主题正在积累中'
+
+  return `${weekly}，${unread}。${topics}。`
+}
+
 export default async function DashboardPage() {
   const user = await requireUser()
   const [bookmarks, stats, related] = await Promise.all([
@@ -41,15 +68,23 @@ export default async function DashboardPage() {
   }
 
   const tagline = taglineFor(user.id)
+  const dateLine = dashboardDate()
+  const summary = dashboardSummary(stats)
   const dormant = bookmarks.filter((b) => isDormant(b.lastViewedAt, b.savedAt)).slice(0, 6)
   const recent = bookmarks.slice(0, 6)
 
   return (
     <div className="flex flex-col gap-8">
       <section className="flex flex-col gap-4">
-        <div className="flex flex-col gap-1">
-          <h1 className="text-2xl font-semibold tracking-tight">欢迎回来</h1>
-          <p className="text-sm text-muted-foreground">{tagline}</p>
+        <div className="flex flex-col gap-1.5">
+          <p className="font-mono text-[11px] tracking-wide text-muted-foreground">
+            {dateLine}
+          </p>
+          <h1 className="text-2xl font-semibold tracking-tight">你的收藏又厚了一点</h1>
+          <p className="max-w-2xl text-sm leading-relaxed text-muted-foreground">
+            {summary}
+            <span className="block sm:inline sm:pl-1">{tagline}</span>
+          </p>
         </div>
         <QuickSave />
       </section>

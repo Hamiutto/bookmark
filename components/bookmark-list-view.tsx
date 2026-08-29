@@ -225,11 +225,11 @@ export function BookmarkListView({
             <>
               <EmptyTitle>还没有收藏</EmptyTitle>
               <EmptyDescription>
-                在首页粘贴第一个网址，或者
-                <Link href="/new" className="underline underline-offset-4">
-                  手动添加一条
+                去
+                <Link href="/" className="underline underline-offset-4">
+                  阅览页
                 </Link>
-                。
+                粘贴第一个网址。
               </EmptyDescription>
             </>
           )}
