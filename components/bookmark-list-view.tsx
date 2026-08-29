@@ -4,6 +4,7 @@ import { useState } from 'react'
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
 import { Inbox, LayoutGrid, List, Search, X } from 'lucide-react'
+import { toast } from 'sonner'
 import { BookmarkCard, BookmarkRow } from '@/components/bookmark-card'
 import { Button } from '@/components/ui/button'
 import {
@@ -13,6 +14,7 @@ import {
   EmptyTitle,
 } from '@/components/ui/empty'
 import { InputGroup, InputGroupAddon, InputGroupInput } from '@/components/ui/input-group'
+import { deleteBookmark } from '@/lib/api'
 import { toneClass } from '@/lib/format'
 import type { UiBookmark, UiTopic } from '@/lib/ui-types'
 import { cn } from '@/lib/utils'
@@ -48,6 +50,7 @@ export function BookmarkListView({
   const router = useRouter()
   const [view, setView] = useState<'grid' | 'list'>('list')
   const [draft, setDraft] = useState(query)
+  const [deletingId, setDeletingId] = useState<string | null>(null)
 
   function makeHref(overrides: { q?: string; status?: string; topic?: string } = {}) {
     const params = new URLSearchParams()
@@ -73,6 +76,23 @@ export function BookmarkListView({
   function clearFilters() {
     setDraft('')
     router.push('/bookmarks')
+  }
+
+  async function removeBookmark(bookmark: UiBookmark) {
+    if (deletingId) return
+    if (!window.confirm(`确定要删除「${bookmark.title}」吗？此操作不可撤销。`)) return
+    setDeletingId(bookmark.id)
+    try {
+      await deleteBookmark(bookmark.id)
+      toast.success('已删除')
+      router.refresh()
+    } catch (e) {
+      toast.error('删除失败', {
+        description: e instanceof Error ? e.message : '未知错误',
+      })
+    } finally {
+      setDeletingId(null)
+    }
   }
 
   const activeStatus = STATUS_FILTERS.find((s) => s.value === status)?.value
@@ -217,13 +237,23 @@ export function BookmarkListView({
       ) : view === 'grid' ? (
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-3">
           {bookmarks.map((bookmark) => (
-            <BookmarkCard key={bookmark.id} bookmark={bookmark} />
+            <BookmarkCard
+              key={bookmark.id}
+              bookmark={bookmark}
+              deleting={deletingId === bookmark.id}
+              onDelete={removeBookmark}
+            />
           ))}
         </div>
       ) : (
         <div className="divide-y divide-border rounded-xl border border-border/70 bg-card">
           {bookmarks.map((bookmark) => (
-            <BookmarkRow key={bookmark.id} bookmark={bookmark} />
+            <BookmarkRow
+              key={bookmark.id}
+              bookmark={bookmark}
+              deleting={deletingId === bookmark.id}
+              onDelete={removeBookmark}
+            />
           ))}
         </div>
       )}

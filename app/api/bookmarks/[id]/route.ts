@@ -19,9 +19,6 @@ export async function GET(_req: NextRequest, ctx: Ctx) {
 
   const supabase = await createClient();
 
-  // 打开打点（忽略失败，不影响返回）
-  await supabase.rpc("bump_open_count", { p_bookmark_id: id });
-
   const { data: row, error } = await supabase
     .from("bookmarks")
     .select("*, bookmark_tags(tags(id, name))")

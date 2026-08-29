@@ -32,6 +32,16 @@ export function htmlToMarkdown(html: string): string {
   return turndown().turndown(clean);
 }
 
+/** 清理自动抓取生成的 Markdown，避免保存巨大内联图片或追踪像素 */
+export function cleanExtractedMarkdown(md: string): string {
+  return md
+    .replace(/!\[[^\]]*]\(\s*data:image\/[^)]*\)/gi, "")
+    .replace(/!\[[^\]]*]\s*\n\s*\(\s*data:image\/[^\n)]*\)?/gi, "")
+    .replace(/^.*data:image\/[^\n]+$/gim, "")
+    .replace(/\n{3,}/g, "\n\n")
+    .trim();
+}
+
 /** Markdown 转纯文本（用于编辑后刷新搜索用的 plain_text） */
 export function mdToPlainText(md: string): string {
   return md

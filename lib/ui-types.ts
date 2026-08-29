@@ -1,4 +1,5 @@
 export type ReadStatus = 'unread' | 'reading' | 'archived'
+export type SourceStatus = 'complete' | 'partial' | 'manual' | 'failed'
 
 /** UI 层收藏类型（由后端 BookmarkWithTags 映射而来） */
 export type UiBookmark = {
@@ -18,6 +19,8 @@ export type UiBookmark = {
   starred: boolean
   content: string
   note: string | null
+  sourceStatus: SourceStatus
+  missingFields: string[]
 }
 
 export type UiTopic = {

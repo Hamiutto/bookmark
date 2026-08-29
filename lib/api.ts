@@ -32,6 +32,13 @@ export async function updateBookmark(
   if (!res.ok) throw new Error(data?.error ?? "更新失败");
 }
 
+/** POST /api/bookmarks/:id/open —— 单独记录一次详情页打开 */
+export async function markBookmarkOpened(id: string): Promise<void> {
+  const res = await fetch(`/api/bookmarks/${id}/open`, { method: "POST" });
+  const data = await res.json().catch(() => null);
+  if (!res.ok) throw new Error(data?.error ?? "打开打点失败");
+}
+
 /** DELETE /api/bookmarks/:id */
 export async function deleteBookmark(id: string): Promise<void> {
   const res = await fetch(`/api/bookmarks/${id}`, { method: "DELETE" });

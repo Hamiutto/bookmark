@@ -1,21 +1,25 @@
 'use client'
 
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
 import {
   ArrowLeft,
+  AlertTriangle,
   BookOpen,
   Check,
   Clock,
+  Copy,
+  Download,
   ExternalLink,
+  FilePenLine,
   Link2,
   Pencil,
   Star,
   Trash2,
 } from 'lucide-react'
 import { toast } from 'sonner'
-import { deleteBookmark, updateBookmark } from '@/lib/api'
+import { deleteBookmark, markBookmarkOpened, updateBookmark } from '@/lib/api'
 import { SiteMark } from '@/components/bookmark-card'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -84,6 +88,56 @@ function MarkdownContent({ content }: { content: string }) {
             >
               <code>{code}</code>
             </pre>
+          )
+        }
+        const image = block.match(/^!\[([^\]]*)]\(([^)]+)\)$/)
+        if (image) {
+          const [, alt, src] = image
+          const safeSrc = /^(https?:\/\/|\/)/i.test(src) ? src : null
+          if (!safeSrc || /^data:image\//i.test(src)) return null
+          return (
+            <figure key={i} className="my-4 overflow-hidden rounded-lg border border-border bg-muted/20">
+              {/* eslint-disable-next-line @next/next/no-img-element -- Markdown images can come from arbitrary remote hosts. */}
+              <img
+                src={safeSrc}
+                alt={alt || ''}
+                loading="lazy"
+                className="max-h-[520px] w-full object-contain"
+              />
+            </figure>
+          )
+        }
+        if (/^\|.+\|\n\|[-:\s|]+\|/.test(block)) {
+          const [head, , ...rows] = block.split('\n')
+          const headers = head.split('|').slice(1, -1).map((cell) => cell.trim())
+          const body = rows.map((row) =>
+            row.split('|').slice(1, -1).map((cell) => cell.trim()),
+          )
+          return (
+            <div key={i} className="overflow-x-auto rounded-lg border border-border">
+              <table className="w-full border-collapse text-sm">
+                <thead className="bg-muted/50">
+                  <tr>
+                    {headers.map((header, j) => (
+                      <th key={j} className="border-b border-border px-3 py-2 text-left font-medium">
+                        {header}
+                      </th>
+                    ))}
+                  </tr>
+                </thead>
+                <tbody>
+                  {body.map((row, j) => (
+                    <tr key={j} className="border-b border-border last:border-0">
+                      {row.map((cell, k) => (
+                        <td key={k} className="px-3 py-2 text-muted-foreground">
+                          {cell}
+                        </td>
+                      ))}
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
           )
         }
         if (/^#{1,6}\s/.test(block)) {
@@ -155,6 +209,53 @@ function MarkdownContent({ content }: { content: string }) {
   )
 }
 
+function SourceStatusPanel({ bookmark }: { bookmark: UiBookmark }) {
+  if (bookmark.sourceStatus === 'complete' || bookmark.sourceStatus === 'manual') {
+    return null
+  }
+
+  const failed = bookmark.sourceStatus === 'failed'
+  return (
+    <div
+      className={cn(
+        'flex flex-col gap-3 rounded-xl border p-4',
+        failed
+          ? 'border-destructive/25 bg-destructive/5'
+          : 'border-dormant/25 bg-dormant-surface/45',
+      )}
+    >
+      <div className="flex items-start gap-2.5">
+        <AlertTriangle
+          className={cn(
+            'mt-0.5 size-4 shrink-0',
+            failed ? 'text-destructive' : 'text-dormant-foreground',
+          )}
+        />
+        <div className="flex min-w-0 flex-1 flex-col gap-1">
+          <p className="text-sm font-medium">
+            {failed ? '正文需要手动补充' : '正文可能不完整'}
+          </p>
+          <p className="text-[13px] leading-relaxed text-muted-foreground">
+            {failed
+              ? '这个网页可能限制服务端抓取。可以打开原文复制正文，再回到编辑页粘贴保存。'
+              : '已保存当前能提取到的内容；如果发现缺段落、图片或章节，可以继续补充正文。'}
+          </p>
+        </div>
+      </div>
+      <div className="flex flex-wrap items-center gap-2 pl-6">
+        <Button size="sm" variant="secondary" nativeButton={false} render={<Link href={`/bookmarks/${bookmark.id}/edit`} />}>
+          <FilePenLine data-icon="inline-start" />
+          补充正文
+        </Button>
+        <Button size="sm" variant="outline" nativeButton={false} render={<a href={bookmark.url} target="_blank" rel="noopener noreferrer" />}>
+          <ExternalLink data-icon="inline-start" />
+          打开原文
+        </Button>
+      </div>
+    </div>
+  )
+}
+
 /* ---------- 阅读生命周期状态切换 ---------- */
 
 const STATUSES: { value: ReadStatus; label: string }[] = [
@@ -162,6 +263,15 @@ const STATUSES: { value: ReadStatus; label: string }[] = [
   { value: 'reading', label: '阅读中' },
   { value: 'archived', label: '已读完' },
 ]
+
+function filenameFromTitle(title: string) {
+  const base = title
+    .replace(/[\\/:*?"<>|]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .slice(0, 48)
+  return `${base || 'bookmark'}.md`
+}
 
 export function BookmarkDetailReader({
   bookmark,
@@ -180,10 +290,21 @@ export function BookmarkDetailReader({
 
   const tone = bookmark.topic ? toneForTopic(bookmark.topic) : null
 
+  useEffect(() => {
+    const key = `bookmark-opened:${bookmark.id}`
+    const lastOpened = Number(sessionStorage.getItem(key))
+    if (lastOpened && Date.now() - lastOpened < 5000) return
+    sessionStorage.setItem(key, String(Date.now()))
+    markBookmarkOpened(bookmark.id).catch(() => {
+      sessionStorage.removeItem(key)
+    })
+  }, [bookmark.id])
+
   async function patch(patch: Record<string, unknown>) {
     setSaving(true)
     try {
       await updateBookmark(bookmark.id, patch)
+      router.refresh()
     } catch (e) {
       toast.error('操作失败', {
         description: e instanceof Error ? e.message : '未知错误',
@@ -228,6 +349,31 @@ export function BookmarkDetailReader({
         description: e instanceof Error ? e.message : '未知错误',
       })
     }
+  }
+
+  async function copyMarkdown() {
+    if (!bookmark.content.trim()) return
+    try {
+      await navigator.clipboard.writeText(bookmark.content)
+      toast.success('Markdown 已复制')
+    } catch (e) {
+      toast.error('复制失败', {
+        description: e instanceof Error ? e.message : '浏览器未允许访问剪贴板',
+      })
+    }
+  }
+
+  function downloadMarkdown() {
+    if (!bookmark.content.trim()) return
+    const blob = new Blob([bookmark.content], { type: 'text/markdown;charset=utf-8' })
+    const href = URL.createObjectURL(blob)
+    const a = document.createElement('a')
+    a.href = href
+    a.download = filenameFromTitle(bookmark.title)
+    document.body.append(a)
+    a.click()
+    a.remove()
+    URL.revokeObjectURL(href)
   }
 
   return (
@@ -322,6 +468,8 @@ export function BookmarkDetailReader({
 
         <Separator />
 
+        <SourceStatusPanel bookmark={bookmark} />
+
         <Tabs defaultValue="read">
           <TabsList>
             <TabsTrigger value="read">
@@ -339,10 +487,34 @@ export function BookmarkDetailReader({
 
           <TabsContent value="source" className="pt-4">
             <div className="flex flex-col gap-3">
-              <p className="text-xs text-muted-foreground">
-                抓取到的 Markdown 原文（可到「编辑」页修改）。
-              </p>
-              <pre className="no-scrollbar max-h-[60vh] overflow-auto rounded-lg border border-border bg-muted/40 p-4 font-mono text-xs leading-relaxed whitespace-pre-wrap">
+              <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+                <p className="text-xs text-muted-foreground">
+                  抓取到的 Markdown 原文（可到「编辑」页修改）。
+                </p>
+                <div className="flex items-center gap-1.5">
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    disabled={!bookmark.content.trim()}
+                    onClick={copyMarkdown}
+                  >
+                    <Copy data-icon="inline-start" />
+                    复制
+                  </Button>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    disabled={!bookmark.content.trim()}
+                    onClick={downloadMarkdown}
+                  >
+                    <Download data-icon="inline-start" />
+                    下载
+                  </Button>
+                </div>
+              </div>
+              <pre className="overflow-x-auto rounded-lg border border-border bg-muted/40 p-4 font-mono text-xs leading-relaxed whitespace-pre-wrap">
                 {bookmark.content || '（无原文）'}
               </pre>
             </div>
@@ -351,7 +523,7 @@ export function BookmarkDetailReader({
       </div>
 
       {/* 侧栏 */}
-      <aside className="flex w-full shrink-0 flex-col gap-4 lg:w-80">
+      <aside className="flex w-full shrink-0 flex-col gap-4 lg:sticky lg:top-20 lg:w-80">
         <Card className="shadow-none">
           <CardHeader>
             <CardTitle className="text-sm">阅读状态</CardTitle>
@@ -402,7 +574,7 @@ export function BookmarkDetailReader({
               value={note}
               onChange={(e) => setNote(e.target.value)}
               placeholder="例如：这篇讲的是 agent 编排的三种模式，下周汇报前重读…"
-              className="min-h-20 text-sm"
+              className="min-h-24 text-sm"
             />
             <div className="flex justify-end">
               <Button size="sm" variant="secondary" disabled={saving} onClick={saveNote}>

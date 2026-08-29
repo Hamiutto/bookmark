@@ -193,6 +193,160 @@
 
 **修复说明**：已实现。客户端 `submit()` 改为非 `idle` 即 return；服务端 POST 增加「预查 url → 抓取后按 canonical/final 查重 → 23505 唯一冲突兜底」，重复时返回 `existing: true`；新增迁移 `0003_dedupe.sql`（清理历史重复 + `(user_id, url)` 唯一约束）。
 
+**补充说明（2026-08-29）**：用户确认已在 Supabase SQL Editor 成功执行 `0003_dedupe.sql`，数据库最终兜底已闭环；README / DESIGN 已同步 0003 初始化步骤。
+
+---
+
+## I9 · 标记已读后侧栏「待读」计数不同步
+
+| 字段 | 内容 |
+|---|---|
+| 状态 | 已修复 |
+| 类型 | 功能缺陷 |
+| 反馈日期 | 2026-08-29 |
+| 涉及文件 | [lib/data.ts](../lib/data.ts)、[app/api/bookmarks/[id]/route.ts](../app/api/bookmarks/%5Bid%5D/route.ts)、[app/api/bookmarks/[id]/open/route.ts](../app/api/bookmarks/%5Bid%5D/open/route.ts)、[components/bookmark-detail-reader.tsx](../components/bookmark-detail-reader.tsx)、[lib/api.ts](../lib/api.ts) |
+
+**反馈问题**：在详情页把收藏标记为「已读完」后，左侧栏「待读」计数不会同步变化，需要手动刷新页面才更新。
+
+**问题原因**：侧栏计数来自 `app/(app)/layout.tsx` 的服务端 `getStats()`，客户端 PATCH 阅读状态后不会自动刷新共享 layout。此前不能直接在详情页 `patch()` 后补 `router.refresh()`，因为 `getBookmark()` 与详情 GET API 在读取详情时顺手调用 `bump_open_count`，刷新会误增 `open_count` 并改写 `last_opened_at`。
+
+**修改方案**：
+1. 从 `lib/data.ts#getBookmark()` 与 `app/api/bookmarks/[id]/route.ts#GET` 移除打开打点，让详情读取只读数据。
+2. 新增 `POST /api/bookmarks/[id]/open`，由详情页客户端首次进入时单独调用 `bump_open_count`。
+3. 在详情页 `patch()` 成功后调用 `router.refresh()`，刷新共享 layout 的侧栏计数。
+4. 用 `sessionStorage` 做 5 秒短窗口保护，避免 `router.refresh()` 后客户端重挂载导致重复打开打点。
+
+**修复说明**：已实现。标记已读、星标、保存笔记等详情页 PATCH 成功后都会刷新 layout 计数；打开打点已从详情读取链路拆出，编辑页读取详情不再误增打开次数。
+
+---
+
+## I10 · 反爬 / 广告页被当正文保存，图片 Markdown 显示不友好
+
+| 字段 | 内容 |
+|---|---|
+| 状态 | 已修复 |
+| 类型 | 功能缺陷 |
+| 反馈日期 | 2026-08-29 |
+| 涉及文件 | [lib/quality.ts](../lib/quality.ts)、[lib/markdown.ts](../lib/markdown.ts)、[lib/extract.ts](../lib/extract.ts)、[app/api/bookmarks/route.ts](../app/api/bookmarks/route.ts)、[components/bookmark-detail-reader.tsx](../components/bookmark-detail-reader.tsx)、[components/quick-save.tsx](../components/quick-save.tsx) |
+
+**反馈问题**：机器之心、火山引擎等页面明显触发反爬或安全检测，但抓取结果仍被保存为正文，甚至混入机器之心数据服务广告；人人都是产品经理等正常文章里，图片位置以 Markdown 图片链接文本显示，阅读体验不佳。
+
+**问题原因**：质量评分只识别少量 captcha/login/Cloudflare 关键词，未覆盖中文安全检测、火山引擎检测页、机器之心广告页等强信号；POST 创建时只要 fetch/Readability 返回了内容，就可能把不可靠正文落库并交给 AI 生成摘要和主题。阅读器的轻量 Markdown 渲染器也没有处理 `![](https://...)` 图片语法。
+
+**修改方案**：
+1. 扩展 `lib/quality.ts` 的拦截关键词，覆盖中文安全检测、火山引擎检测页、机器之心数据服务广告等强信号。
+2. 质量评分命中 `failed` 时设置 `fetchError`，创建接口丢弃不可靠正文/摘要/描述，且跳过 AI 生成，避免脏内容污染摘要、主题和标签。
+3. 在 `lib/markdown.ts` 增加抓取 Markdown 清洗，移除 `data:image` 内联 base64 图片，避免保存巨大噪声。
+4. 在详情阅读器中支持渲染远程 Markdown 图片；`data:image` 不渲染，保持页面可读。
+5. 快速收藏遇到降级时显示「已收藏，但正文需要补充」，不再误提示 AI 已生成摘要与主题。
+
+**修复说明**：已实现。反爬/安全检测/广告页会显式降级为手动补全；不可靠内容不再进入 AI 增强链路。正常远程图片会在阅读模式显示，内联 base64 图片会被清理或跳过。
+
+---
+
+## I11 · 英文网站也会反爬或只提取到正文开头
+
+| 字段 | 内容 |
+|---|---|
+| 状态 | 已修复 |
+| 类型 | 功能缺陷 |
+| 反馈日期 | 2026-08-29 |
+| 涉及文件 | [lib/extract.ts](../lib/extract.ts)、[lib/quality.ts](../lib/quality.ts)、[lib/ui-types.ts](../lib/ui-types.ts)、[lib/data.ts](../lib/data.ts)、[components/bookmark-detail-reader.tsx](../components/bookmark-detail-reader.tsx)、[components/bookmark-card.tsx](../components/bookmark-card.tsx)、[components/bookmark-edit-form.tsx](../components/bookmark-edit-form.tsx) |
+
+**反馈问题**：用英文网站测试时也会遇到安全检测 / 反爬，且部分页面不是完全被拦截，而是只提取到了正文开头，界面看起来像已经正常保存。
+
+**问题原因**：抓取链路过度依赖 Readability 单一路径；当 Readability 对文档站、技术站或特殊页面结构判断保守时，只会返回开头少量段落。质量评分也主要看是否有正文和少量中英文拦截关键词，缺少英文安全检测词与“正文不完整”的判断。UI 层没有拿到 `source_status`，因此列表和详情无法区分 complete / partial / failed。
+
+**修改方案**：
+1. 在 `lib/extract.ts` 中保留 Readability 主路径，并增加 DOM fallback：从 `article`、`main`、`[role=main]`、`.main-page-content`、`.markdown-body`、`.entry-content` 等常见正文容器中清理噪声、打分并选取更完整候选。
+2. 当 fallback 文本显著长于 Readability 结果时，改用 fallback 内容转 Markdown。
+3. 扩展 `lib/quality.ts`：增加英文安全检测 / 人机验证 / JS 开启提示等关键词；正文过短或结构不足时标记 `partial`，而不是伪装成完整。
+4. UI 类型增加 `sourceStatus` / `missingFields`，列表卡片显示「部分提取」/「需补充」标识。
+5. 详情页对 `partial`/`failed` 显示补全工作流，提供「补充正文」与「打开原文」入口。
+6. 编辑页正文框支持 `text/html` 智能粘贴，用户从原网页复制正文后可自动清洗成 Markdown。
+
+**修复说明**：已实现。服务端抓取现在会在 Readability 结果不足时尝试 DOM fallback；英文安全检测和正文不完整会进入质量评分；前端可见 source 状态并提供补全入口。后续仍需用真实热门中英文样例做回归，继续补充站点特征。
+
+---
+
+## I12 · 降级标题与收藏管理/阅读操作仍不够顺手
+
+| 字段 | 内容 |
+|---|---|
+| 状态 | 已修复 |
+| 类型 | 需求缺口 |
+| 反馈日期 | 2026-08-29 |
+| 涉及文件 | [lib/title.ts](../lib/title.ts)、[lib/extract.ts](../lib/extract.ts)、[app/api/bookmarks/route.ts](../app/api/bookmarks/route.ts)、[lib/data.ts](../lib/data.ts)、[components/bookmark-card.tsx](../components/bookmark-card.tsx)、[components/bookmark-list-view.tsx](../components/bookmark-list-view.tsx)、[components/bookmark-detail-reader.tsx](../components/bookmark-detail-reader.tsx)、[components/app-shell.tsx](../components/app-shell.tsx)、[components/app-sidebar.tsx](../components/app-sidebar.tsx) |
+
+**反馈问题**：
+1. 反爬或正文抓取失败时，收藏标题经常显示为原网址，列表可识别性差。
+2. 收藏主页面不能直接删除，必须进入详情页。
+3. 详情页「原文」Markdown 没有一键复制或下载。
+4. 桌面侧边栏希望固定且可折叠，折叠后中间内容仍保持视觉居中。
+5. 详情页阅读时希望只有中间正文滚动，左侧导航/右侧笔记状态区域固定，方便边读边记。
+
+**问题原因**：创建接口此前把标题保留策略和正文质量绑定，`blocked` 时会丢弃标题，UI 再回退到完整 URL；列表项整卡/整行都是 `<Link>`，没有给删除按钮预留独立交互区域；详情页原文 tab 只有只读 `<pre>`；外壳没有统一内容居中轨道，侧栏也没有折叠状态；详情页桌面端跟随页面整体滚动，右侧笔记会随正文一起离开视口。
+
+**修改方案**：
+1. 新增 `lib/title.ts`，统一提供可信标题清洗、反爬/验证页标题过滤、`域名 · slug` 友好兜底。
+2. `extractContent()` 标题提取扩展为 meta / JSON-LD / h1 / title 多来源；POST 创建时即使正文 failed/blocked，也保存可信标题或友好兜底。
+3. `toUiBookmark()` / 相关收藏映射也用同一套标题兜底，修复历史无标题记录的显示。
+4. `BookmarkCard` / `BookmarkRow` 改为内容区链接 + 操作区删除按钮，`BookmarkListView` 调用 DELETE 后 `router.refresh()` 同步列表与侧栏统计。
+5. 详情页「原文」tab 增加复制到剪贴板与下载 `.md`。
+6. `AppShell` 增加统一内容宽度与居中；桌面 `AppSidebar` 固定在视口内并支持折叠，本地记忆偏好。
+7. 详情页桌面端固定在视口高度内，阅读/原文区域独立滚动，右侧状态、笔记、相关收藏栏保持可见。
+
+**修复说明**：已实现。标题与正文质量已解耦；列表和网格视图均支持外部直接删除；详情原文支持复制/下载；桌面侧栏可折叠且固定，详情页改为中间阅读区独立滚动。
+
+---
+
+## I13 · 详情页滚动模型过窄，右栏弹性不足，强反爬标题仍误判
+
+| 字段 | 内容 |
+|---|---|
+| 状态 | 已修复 |
+| 类型 | 功能缺陷 |
+| 反馈日期 | 2026-08-29 |
+| 涉及文件 | [components/bookmark-detail-reader.tsx](../components/bookmark-detail-reader.tsx)、[components/app-sidebar.tsx](../components/app-sidebar.tsx)、[lib/title.ts](../lib/title.ts)、[lib/extract.ts](../lib/extract.ts)、[docs/DECISIONS.md](../docs/DECISIONS.md)、[docs/DESIGN.md](../docs/DESIGN.md) |
+
+**反馈问题**：
+1. 详情页只让「阅读」内容框滚动，阅读空间太小；期望中间整个内容区像普通浏览器页面一样滚动，标题不需要固定。
+2. 右侧笔记栏不能定死；笔记内容多时会挤压「它与什么有关」，导致相关收藏难以查看。
+3. 左侧主导航应在首页、收藏页、详情页等所有页面长期固定，而不是页面滚动时出现视觉错位。
+4. 机器之心、火山引擎等高反爬链接仍会提取到错误标题，例如机器之心数据服务广告标题。
+
+**问题原因**：上一版详情页使用 `lg:h-[calc(...)]` 与 `overflow-hidden` 锁住整页高度，再只给 tab 内容 `overflow-y-auto`，导致中间阅读区被压成局部滚动框。右侧栏也被固定高度与内部 flex 压缩影响，笔记框变高时会挤压相关收藏。左侧主导航虽有 sticky，但仍参与普通 flex 布局，长页面滚动时视觉稳定性不如 fixed。标题清洗只覆盖通用验证页词，未覆盖机器之心数据服务广告、火山引擎安全验证等站点级坏标题，也允许过短 slug 作为标题兜底。
+
+**修改方案**：
+1. 详情页移除中间容器固定高度与 tab 内部滚动，恢复中间整块自然页面滚动。
+2. 右侧栏改为桌面端 `sticky top-20`，设置 `max-height` 与 `overflow-y-auto`；笔记框设置 `max-height`，内容过多时右栏自身滚动，不再挤坏相关收藏。
+3. 左侧主导航改为 `fixed inset-y-0 left-0`，并由 `AppSidebar` 额外渲染同宽占位元素，兼容展开/折叠宽度变化。
+4. 标题规则增加站点级坏标题过滤：机器之心数据服务广告、火山引擎验证/检测/拦截类标题判为不可信；URL slug 过短或纯数字时不再作为标题，退回 `站点名/域名 · 标题待补充`。
+
+**修复说明**：已实现。详情页中间内容恢复自然滚动；右侧栏 sticky 且可内部滚动；左侧主导航全局 fixed 并保留布局占位；强反爬站点的错误广告/验证标题会被过滤，短 slug 不再污染标题显示。
+
+---
+
+## I14 · 详情页右侧栏内部滚动导致内容显示不全
+
+| 字段 | 内容 |
+|---|---|
+| 状态 | 已修复 |
+| 类型 | 功能缺陷 |
+| 反馈日期 | 2026-08-29 |
+| 涉及文件 | [components/bookmark-detail-reader.tsx](../components/bookmark-detail-reader.tsx)、[docs/DECISIONS.md](../docs/DECISIONS.md)、[docs/DESIGN.md](../docs/DESIGN.md) |
+
+**反馈问题**：详情页右侧栏被固定高度限制，阅读状态卡片底部、保存笔记按钮或相关收藏列表可能被裁切；用户期望右侧整体高度不要定死，而是随着笔记和相关收藏数量自然增高。
+
+**问题原因**：I13 的修复把右侧栏改成 `sticky + max-height + overflow-y-auto`。这能防止右侧撑爆视口，但在当前界面里会形成一个不明显的小滚动容器，卡片底部和按钮容易处在裁切边缘，视觉上像内容没显示完整。笔记框也带 `max-height`，和“可持续扩展”的预期不一致。
+
+**修改方案**：
+1. 保留右侧栏桌面端 `sticky top-20`，但移除 `max-height` 与 `overflow-y-auto`。
+2. 移除笔记 textarea 的 `max-height`，只保留合理 `min-height`。
+3. 让右侧栏与中间正文共同参与页面主滚动，笔记和相关收藏增多时页面整体自然变长。
+
+**修复说明**：已实现。右侧栏不再定死高度，也不再生成内部滚动条；笔记和相关收藏会自然撑开页面。
+
 ---
 
 ## 已解决（历史）

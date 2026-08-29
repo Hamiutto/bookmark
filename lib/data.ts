@@ -1,23 +1,16 @@
 import { createClient } from "@/lib/supabase/server";
 import { flattenTags, getRelated } from "@/lib/bookmarks";
 import { estimateMinutes, initialsFor, isDormant, toneForTopic } from "@/lib/format";
+import { fallbackTitleFromUrl, hostFromUrl } from "@/lib/title";
 import type { BookmarkWithTags, RelatedBookmark } from "@/lib/types";
 import type { ReadStatus, RelatedItem, UiBookmark, UiTopic } from "@/lib/ui-types";
-
-function hostFromUrl(url: string): string {
-  try {
-    return new URL(url).hostname.replace(/^www\./, "");
-  } catch {
-    return url;
-  }
-}
 
 /** 后端 BookmarkWithTags → UI Bookmark */
 export function toUiBookmark(b: BookmarkWithTags): UiBookmark {
   const site = b.site_name ?? hostFromUrl(b.url);
   return {
     id: b.id,
-    title: b.title ?? b.url,
+    title: b.title ?? fallbackTitleFromUrl(b.url),
     url: b.url,
     site,
     favicon: initialsFor(site, b.title),
@@ -32,6 +25,8 @@ export function toUiBookmark(b: BookmarkWithTags): UiBookmark {
     starred: b.starred ?? false,
     content: b.content_md ?? b.plain_text ?? "",
     note: b.saved_reason ?? null,
+    sourceStatus: b.source_status,
+    missingFields: b.missing_fields ?? [],
   };
 }
 
@@ -40,7 +35,7 @@ function toUiRelated(r: RelatedBookmark): UiBookmark {
   const site = r.site_name ?? hostFromUrl(r.url);
   return {
     id: r.id,
-    title: r.title ?? r.url,
+    title: r.title ?? fallbackTitleFromUrl(r.url),
     url: r.url,
     site,
     favicon: initialsFor(site, r.title),
@@ -55,6 +50,8 @@ function toUiRelated(r: RelatedBookmark): UiBookmark {
     starred: false,
     content: "",
     note: null,
+    sourceStatus: "complete",
+    missingFields: [],
   };
 }
 
@@ -75,9 +72,6 @@ export async function getBookmark(
   id: string
 ): Promise<{ bookmark: UiBookmark; related: RelatedItem[] } | null> {
   const supabase = await createClient();
-
-  // 打开打点（忽略失败，不影响返回）
-  await supabase.rpc("bump_open_count", { p_bookmark_id: id });
 
   const { data: row, error } = await supabase
     .from("bookmarks")

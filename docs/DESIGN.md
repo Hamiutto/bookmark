@@ -19,7 +19,7 @@
 
 ### 非目标（MVP 不做）
 
-用户资料页、找回密码、OAuth 第三方登录、浏览器插件、无头浏览器抓 JS 站、导出 .md 文件、全文检索（FTS）、多设备同步。
+用户资料页、找回密码、OAuth 第三方登录、浏览器插件、无头浏览器抓 JS 站、批量导出、全文检索（FTS）、多设备同步。
 
 ## 2. 架构总览
 
@@ -31,7 +31,7 @@ Next.js App Router（API Route Handlers，Node 运行时）
   │ 鉴权：校验 Supabase session，未登录返回 401
   │ POST /api/bookmarks
   ▼
-服务端抓取：fetch → jsdom → Readability → Turndown → Markdown
+服务端抓取：fetch → jsdom → Readability / DOM fallback → Turndown → Markdown
   │ 质量评分 → sourceStatus
   ▼
 Supabase Postgres（RLS 按用户隔离）
@@ -50,7 +50,7 @@ Supabase Postgres（RLS 按用户隔离）
 | 数据库 + 认证 | Supabase（Postgres + Auth + RLS） | 一个服务同时提供持久化存储与邮箱登录，按用户行级隔离 |
 | 数据访问 | `@supabase/supabase-js`（服务端 + `@supabase/ssr`） | 配合 RLS 自动隔离，无需 Prisma |
 | 网页抓取 | 服务端 `fetch`（Node 原生） | 设置浏览器 UA 头 + 超时 + 重定向 |
-| 正文提取 | `jsdom` + `@mozilla/readability` | Readability 为任意网页正文设计的通用算法 |
+| 正文提取 | `jsdom` + `@mozilla/readability` + DOM fallback | Readability 为主；当结果过短时，从 `article` / `main` / `.main-page-content` 等常见正文容器中打分选取；标题单独从 meta / JSON-LD / h1 / title 提取 |
 | HTML→MD | `turndown` | 事实标准 |
 | 清洗 | `sanitize-html` | 清洗粘贴进来的 HTML，白名单过滤 |
 | LLM 摘要/标签 | DeepSeek API（OpenAI 兼容，可替换） | 生成摘要 + 建议标签；增强层，失败不阻塞 |
@@ -126,6 +126,8 @@ create policy "own bookmark_tags" on bookmark_tags
 
 > **阅读生命周期（migration 0002）**：在 0001 基础上新增 `starred boolean`、`read_status text`（unread/reading/archived）、`progress int`（0–100）、`reading_minutes int`，并加 `(user_id, read_status)` 索引，用于详情页「星标 / 待读 / 阅读中 / 已读完 / 进度」。
 
+> **防重复收藏（migration 0003）**：清理历史同用户同 URL 重复记录，并新增 `(user_id, url)` 唯一约束；已在 Supabase SQL Editor 执行成功。API 仍保留 URL 预查、canonical/final URL 二次查重与 23505 兜底。
+
 > **多语言内容策略（D18）**：原文（标题/正文/URL）保留原语言不翻译；AI 摘要 `ai_summary` 与主题 `topic` 统一中文输出（现有 prompt 已强制），标签建议中文为主、专有名词保留英文（prompt 待微调一行）。Postgres `text` 为 UTF-8，多语言存储无碍；`topic` 归一成中文后，跨语言「相关收藏」天然成立；跨语言搜索留 Phase 3 语义搜索。
 
 ## 5. API 设计
@@ -136,7 +138,8 @@ create policy "own bookmark_tags" on bookmark_tags
 |---|---|---|
 | POST | `/api/bookmarks` | 创建：传 `{ url }`，服务端抓取后落库并返回完整记录 |
 | GET | `/api/bookmarks?q=&tag=` | 列表 + 关键词搜索（标题/正文/收藏原因/标签/主题）+ 标签过滤 |
-| GET | `/api/bookmarks/:id` | 详情（含 Markdown + `related` 相关收藏）；打开时更新 last_opened_at |
+| GET | `/api/bookmarks/:id` | 详情（含 Markdown + `related` 相关收藏），只读不打点 |
+| POST | `/api/bookmarks/:id/open` | 详情页客户端首次打开时单独打点，更新 `last_opened_at` / `open_count` |
 | GET | `/api/stats` | Dashboard 统计：总数 / 本周新增 / 主题分布 / 冷宫收藏（N 天未打开） |
 | PATCH | `/api/bookmarks/:id` | 编辑标题 / 标签 / 正文 / 收藏原因 / 摘要 / 主题 / 阅读状态 / 星标 / 进度 |
 | DELETE | `/api/bookmarks/:id` | 删除 |
@@ -167,10 +170,10 @@ POST /api/bookmarks { url }
   2. 校验 URL：仅允许 http/https，拒绝内网与危险协议
   3. fetch(url, { UA 头, timeout: 9000, redirect: "follow" })
   4. jsdom 解析 HTML
-  5. Readability 提取正文 HTML + 标题
-  6. 元数据：og:title / <title> / meta description / og:image / author / published / canonical
+  5. Readability 提取正文 HTML；若结果疑似过短，再从常见 DOM 正文容器中选候选
+  6. 元数据：标题（og:title / twitter:title / JSON-LD headline/name / h1 / title，过滤验证页标题）+ meta description / og:image / author / published / canonical
   7. turndown(正文 HTML) → contentMd
-  8. 质量评分 → sourceStatus + missingFields
+  8. 质量评分 → sourceStatus + missingFields；命中反爬/安全检测/广告强信号时丢弃脏正文并跳过 AI；正文偏短时标记 partial；标题不随正文失败一起丢弃
   9. （增强层）LLM 生成摘要 aiSummary + 建议标签 suggestedTags + 主题 topic；失败/未配 key 则置空，不中断
   10. 落库（带 user_id）→ 返回
 ```
@@ -184,17 +187,30 @@ POST /api/bookmarks { url }
 | 维度 | 触发降级 |
 |---|---|
 | HTTP 状态码 | 非 2xx → failed |
-| 正文长度 | contentMd 字数过少 → partial/failed |
+| 正文长度 | contentMd / plainText 字数过少 → partial/failed |
 | 标题 | 为空 → partial |
 | 链接密度 | 过高（疑似导航页/搜索页）→ failed |
-| 验证码/拦截 | 命中验证码、登录、403、机器人校验关键词 → failed |
+| 验证码/拦截/广告页 | 命中验证码、登录、403、机器人校验、安全检测、已知广告页关键词 → failed |
+| 内联图片噪声 | Markdown 中的 `data:image` 内联图片清理掉，避免保存巨大 base64 垃圾 |
 | Readability | 返回空 → failed |
 
-### 三态降级
+> **标题兜底（D28/D30）**：标题质量与正文质量分离。正文 failed/blocked 时仍尽量保存可信标题；若页面标题命中 `Access Denied` / `Just a moment` / `安全检测` / `验证` 等拦截页特征，或命中机器之心数据服务广告、火山引擎安全验证等站点级坏标题规则，则丢弃该标题。完全拿不到可信标题时，创建接口和 UI 映射统一显示 `站点名/域名 · slug`，slug 过短或不可读时显示 `站点名/域名 · 标题待补充`，避免列表中出现完整 URL 或错误广告标题。
+
+内部质量原因不新增数据库字段，仍映射到既有 `source_status`：
+
+| 内部原因 | 含义 | 落库状态 |
+|---|---|---|
+| `blocked` | 安全检测 / 人机验证 / 反爬 / 广告页强信号 | `failed` |
+| `no_article` | 没有识别到可用正文容器 | `failed` |
+| `short` | 正文过短，无法作为可靠内容 | `failed` |
+| `incomplete` | 抓到一部分，但长度或结构明显不足 | `partial` |
+| `partial` | 标题等关键字段缺失 | `partial` |
+
+### 三态降级与补全
 
 - `complete`：正文提取完整。
-- `partial`：部分字段缺失，前端预填充已抓到的内容，提示补全。
-- `failed`：正文未抓到，前端提示「粘贴正文，或直接只存 URL + 标题」。
+- `partial`：部分字段缺失或正文可能不完整，前端显示「部分提取」提示并保留已抓到内容，用户可继续补充。
+- `failed`：正文未抓到或抓取结果不可靠，前端显示补全面板，提供「打开原文」与「补充正文」入口。
 - `manual`：用户手动补充/修正后保存。
 
 ## 7. 兜底与智能粘贴
@@ -204,7 +220,7 @@ POST /api/bookmarks { url }
 | 字段 | 来源 | 说明 |
 |---|---|---|
 | URL | 用户已贴 | 永远有 |
-| 标题 | 自动抓取；失败手填 | 单行文本框 |
+| 标题 | 自动抓取；失败时用域名 + URL slug 兜底，可手填 | 单行文本框 |
 | 正文 | 自动提取 / 手动粘贴 | 一个 Markdown 大框，不拆字段 |
 | 标签 | 手动 + AI 建议 | 多选，AI 建议可勾选/增删 |
 | 收藏原因 | 手动 | 可选单行，可搜索 |
@@ -232,13 +248,16 @@ function onPaste(e) {
 
 **安全网**：正文框支持「Markdown 编辑 + 实时预览」切换，粘贴结果用户可预览并手改。不可避免的损失（表格、图片、多栏排版）由「可编辑」兜住，不追求完美还原。
 
+> **现状（2026-08-29）**：编辑页正文框已支持智能粘贴。若剪贴板包含 `text/html`，客户端会清洗后转 Markdown 插入光标位置；纯文本粘贴保持默认行为。
+
 ## 8. 前端界面设计
 
 - **登录页**：邮箱注册 / 登录（无需验证），提供「一键体验 demo 账号」按钮（自动填充 demo 账号）。
 - **Dashboard 首页**：统计卡（总数 / 本周新增 / 主题分布）+「冷宫收藏」横向滚动（超过 N 天未打开）+「重新发现」提示语。
-- **列表页**：搜索框 + 标签筛选条 + 收藏卡片（标题、站点名、摘要、标签、时间）。空态 / 加载态 / 错误提示齐全。
-- **详情页**（或抽屉）：Markdown 预览 + 「源码」切换 + 「编辑」按钮 + 「相关收藏」区块（同主题/同标签/同域名，附一句关联原因）。
+- **列表页**：搜索框 + 标签筛选条 + 收藏卡片/行（标题、站点名、摘要、标签、时间、提取状态），支持网格/列表切换与外部直接删除。空态 / 加载态 / 错误提示齐全。
+- **详情页**（或抽屉）：Markdown 预览 + 「原文」切换 + 原文 Markdown 复制/下载 + 「编辑」按钮 + 「相关收藏」区块（同主题/同标签/同域名，附一句关联原因）；`partial`/`failed` 状态显示补全提示与操作入口。桌面端中间内容按普通网页自然滚动，右侧阅读状态、笔记与相关收藏栏 `sticky` 吸附在顶栏下方，并随笔记内容和相关收藏数量自然增高，不设置内部小滚动框。
 - **收藏/编辑表单**：URL 输入（新建时）→ 抓取中 loading → 三态编辑器（complete 预览可改 / partial 预填充补全 / failed 提示粘贴）+ 标题/标签/收藏原因字段 + AI 摘要展示（可改）+ AI 标签建议（可勾选/增删）。
+- **外壳**：桌面侧栏以 `fixed` 固定在视口左侧，并保留同宽布局占位；可折叠为图标导航并记住本地偏好。主内容使用统一最大宽度居中，避免侧栏折叠后内容视觉跑偏。
 - **交互细节**：toast 反馈、删除二次确认、抓取失败明确提示原因与可操作项。
 
 ## 9. 项目结构
@@ -259,6 +278,7 @@ bookmark-app/
 │   ├── api/
 │   │   ├── bookmarks/route.ts          # ✅ GET 列表 / POST 创建（鉴权）
 │   │   ├── bookmarks/[id]/route.ts     # ✅ GET 详情+相关 / PATCH / DELETE（鉴权）
+│   │   ├── bookmarks/[id]/open/route.ts# ✅ POST 打开打点（鉴权）
 │   │   ├── stats/route.ts              # ✅ Dashboard 统计（鉴权）
 │   │   └── tags/route.ts               # ✅ 标签列表（鉴权）
 │   ├── login/page.tsx                  # ✅ 注册/登录
@@ -266,11 +286,11 @@ bookmark-app/
 │   ├── layout.tsx                      # ✅ 根布局（ThemeProvider + Toaster + Tooltip）
 │   └── globals.css                     # ✅ Tailwind v4 设计 token + prose-reader
 ├── components/
-│   ├── app-shell.tsx / app-sidebar.tsx / app-topbar.tsx  # ✅ 外壳
+│   ├── app-shell.tsx / app-sidebar.tsx / app-topbar.tsx  # ✅ 外壳（侧栏固定可折叠，内容居中）
 │   ├── theme-provider.tsx              # ✅ next-themes 封装
-│   ├── bookmark-card.tsx               # ✅ 卡片 + 行视图 + SiteMark
-│   ├── bookmark-detail-reader.tsx      # ✅ 阅读器（markdown 渲染 + 阅读状态 + 相关收藏）
-│   ├── bookmark-list-view.tsx          # ✅ 列表（搜索 + 筛选 + 网格/行切换）
+│   ├── bookmark-card.tsx               # ✅ 卡片 + 行视图 + SiteMark + 外部删除入口
+│   ├── bookmark-detail-reader.tsx      # ✅ 阅读器（markdown 渲染 + 原文复制/下载 + 阅读状态 + 相关收藏）
+│   ├── bookmark-list-view.tsx          # ✅ 列表（搜索 + 筛选 + 网格/行切换 + 删除刷新）
 │   ├── bookmark-edit-form.tsx          # ✅ 编辑表单
 │   ├── quick-save.tsx / stats-overview.tsx / topic-distribution.tsx / rediscover-strip.tsx
 │   └── ui/                             # ✅ shadcn/base-ui 原语（24 个）
@@ -280,14 +300,15 @@ bookmark-app/
 │   ├── data.ts                         # ✅ 服务端数据层（toUiBookmark 映射 + getBookmarks/getStats/getTags）
 │   ├── api.ts                          # ✅ 客户端写操作封装（POST/PATCH/DELETE）
 │   ├── format.ts                       # ✅ 时间 / 主题配色 / 休眠判断等 UI 工具
-│   ├── extract.ts / markdown.ts / quality.ts / ai.ts / bookmarks.ts / auth.ts
+│   ├── extract.ts / markdown.ts / quality.ts / ai.ts / bookmarks.ts / auth.ts / title.ts
 │   └── supabase/
 │       ├── server.ts                   # ✅ 服务端客户端（cookies）
 │       ├── client.ts                   # ✅ 浏览器客户端
 │       └── middleware.ts               # ✅ updateSession()
 ├── supabase/
 │   ├── migrations/0001_init.sql        # ✅ 建表 + RLS + 触发器 + bump_open_count
-│   └── migrations/0002_reading_lifecycle.sql  # ✅ 阅读生命周期字段
+│   ├── migrations/0002_reading_lifecycle.sql  # ✅ 阅读生命周期字段
+│   └── migrations/0003_dedupe.sql             # ✅ 去重 + user_id/url 唯一约束
 ├── proxy.ts                            # ✅ session 刷新（Next 16，原 middleware.ts）
 ├── zip/                                # v0 参考源码（不参与构建）
 ├── docs/
@@ -339,19 +360,19 @@ bookmark-app/
 | Supabase 免费档闲置暂停 | 笔试周期内无影响；README 提示 |
 | LLM 依赖/成本/延迟 | 每次收藏多一次 API 调用 | 超时 + try/catch；失败或未配 key 照常保存；摘要可后续再生成 |
 
-## 14. 当前进度（截至 2026-08-28）
+## 14. 当前进度（截至 2026-08-29）
 
 **后端 + 前端已全部完成，`next build` 通过。**
 
 | 模块 | 状态 | 说明 |
 |---|---|---|
-| 数据库 + RLS | ✅ 完成 | 0001（建表 + RLS + 触发器 + bump_open_count）+ 0002（阅读生命周期字段） |
-| 抓取链路 | ✅ 完成 | fetch → jsdom → Readability → Turndown，SSRF 防护 + 9s 超时 |
-| 质量评分 | ✅ 完成 | complete / partial / manual / failed + missingFields |
+| 数据库 + RLS | ✅ 完成 | 0001（建表 + RLS + 触发器 + bump_open_count）+ 0002（阅读生命周期字段）+ 0003（去重 + 唯一约束，已在 Supabase 执行） |
+| 抓取链路 | ✅ 完成 | fetch → jsdom → Readability + DOM fallback → Turndown，SSRF 防护 + 9s 超时；标题独立提取、站点级坏标题过滤与友好兜底 |
+| 质量评分 | ✅ 完成 | complete / partial / manual / failed + missingFields；含 blocked / incomplete / no_article / short 内部原因 |
 | AI 增强层 | ✅ 完成 | DeepSeek 摘要 / 主题 / 标签，失败降级不阻塞 |
-| API 路由 | ✅ 完成 | bookmarks / [id] / tags / stats，均鉴权；PATCH 支持阅读生命周期字段 |
+| API 路由 | ✅ 完成 | bookmarks / [id] / [id]/open / tags / stats，均鉴权；PATCH 支持阅读生命周期字段 |
 | 登录 session | ✅ 完成 | proxy.ts + lib/auth.ts + login + auth/callback |
-| 前端 UI | ✅ 完成 | v0 设计（design tokens + base-ui 原语）已整合：登录 / 列表 / 详情 / 编辑 / 新建 / 主题 / Dashboard |
+| 前端 UI | ✅ 完成 | v0 设计（design tokens + base-ui 原语）已整合：登录 / 列表 / 详情 / 编辑 / 新建 / 主题 / Dashboard；列表直接删除、原文复制/下载、固定可折叠侧栏已补齐；详情页中间自然滚动、右栏 sticky 且自然增高 |
 | 部署 + demo | ⏳ 待做 | 需 Supabase 项目 + 环境变量 + Vercel |
 
 **待用户提供**：Supabase URL + anon key（建项目后依次执行 0001、0002）、DeepSeek key（可选）。

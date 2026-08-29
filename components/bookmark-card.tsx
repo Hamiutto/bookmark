@@ -1,6 +1,9 @@
+'use client'
+
 import Link from 'next/link'
-import { Clock, Eye, EyeOff, Star } from 'lucide-react'
+import { Clock, Eye, EyeOff, Star, Trash2 } from 'lucide-react'
 import { Badge } from '@/components/ui/badge'
+import { Button } from '@/components/ui/button'
 import { relativeTime, readStatusLabel, toneClass, toneForTopic } from '@/lib/format'
 import type { UiBookmark } from '@/lib/ui-types'
 import { cn } from '@/lib/utils'
@@ -35,35 +38,79 @@ function TopicDot({ topic, className }: { topic: string | null; className?: stri
   )
 }
 
-/** 垂直卡片：Recently Saved 与网格视图 */
-export function BookmarkCard({ bookmark }: { bookmark: UiBookmark }) {
+function SourceBadge({ bookmark }: { bookmark: UiBookmark }) {
+  if (bookmark.sourceStatus === 'complete' || bookmark.sourceStatus === 'manual') {
+    return null
+  }
+  const failed = bookmark.sourceStatus === 'failed'
   return (
-    <Link
-      href={`/bookmarks/${bookmark.id}`}
-      className="group flex flex-col gap-3 rounded-xl border border-border/70 bg-card p-4 transition-all hover:-translate-y-0.5 hover:border-foreground/16 hover:shadow-sm focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+    <Badge
+      variant={failed ? 'destructive' : 'outline'}
+      className="text-[10px] font-normal"
     >
+      {failed ? '需补充' : '部分提取'}
+    </Badge>
+  )
+}
+
+type BookmarkItemProps = {
+  bookmark: UiBookmark
+  deleting?: boolean
+  onDelete?: (bookmark: UiBookmark) => void
+}
+
+/** 垂直卡片：Recently Saved 与网格视图 */
+export function BookmarkCard({ bookmark, deleting, onDelete }: BookmarkItemProps) {
+  return (
+    <article className="group flex flex-col gap-3 rounded-xl border border-border/70 bg-card p-4 transition-all hover:-translate-y-0.5 hover:border-foreground/16 hover:shadow-sm">
       <div className="flex items-start gap-2.5">
-        <SiteMark bookmark={bookmark} />
-        <div className="flex min-w-0 flex-1 flex-col gap-0.5">
-          <h3 className="line-clamp-2 text-sm leading-snug font-medium text-balance decoration-border underline-offset-4 group-hover:underline">
-            {bookmark.title}
-          </h3>
-          <p className="truncate font-mono text-[10px] text-muted-foreground">
-            {bookmark.site}
-          </p>
+        <Link
+          href={`/bookmarks/${bookmark.id}`}
+          className="flex min-w-0 flex-1 items-start gap-2.5 rounded-md focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+        >
+          <SiteMark bookmark={bookmark} />
+          <div className="flex min-w-0 flex-1 flex-col gap-0.5">
+            <h3 className="line-clamp-2 text-sm leading-snug font-medium text-balance decoration-border underline-offset-4 group-hover:underline">
+              {bookmark.title}
+            </h3>
+            <p className="truncate font-mono text-[10px] text-muted-foreground">
+              {bookmark.site}
+            </p>
+          </div>
+        </Link>
+        <div className="flex shrink-0 items-center gap-1">
+          {bookmark.starred ? (
+            <Star className="size-3.5 fill-dormant text-dormant" />
+          ) : null}
+          {onDelete ? (
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon-sm"
+              aria-label={`删除 ${bookmark.title}`}
+              disabled={deleting}
+              onClick={() => onDelete(bookmark)}
+              className="text-muted-foreground opacity-100 hover:text-destructive sm:opacity-0 sm:group-hover:opacity-100 sm:focus-visible:opacity-100"
+            >
+              <Trash2 />
+            </Button>
+          ) : null}
         </div>
-        {bookmark.starred ? (
-          <Star className="mt-0.5 size-3.5 shrink-0 fill-dormant text-dormant" />
-        ) : null}
       </div>
 
-      <p className="line-clamp-3 text-[13px] leading-relaxed text-muted-foreground">
-        {bookmark.summary}
-      </p>
+      <Link
+        href={`/bookmarks/${bookmark.id}`}
+        className="rounded-md focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+      >
+        <p className="line-clamp-3 text-[13px] leading-relaxed text-muted-foreground">
+          {bookmark.summary}
+        </p>
+      </Link>
 
       <div className="mt-auto flex flex-col gap-2.5">
         <div className="flex flex-wrap items-center gap-1.5">
           <TopicDot topic={bookmark.topic} className="text-[11px] text-foreground/70" />
+          <SourceBadge bookmark={bookmark} />
           {bookmark.tags.slice(0, 2).map((tag) => (
             <Badge
               key={tag}
@@ -92,20 +139,25 @@ export function BookmarkCard({ bookmark }: { bookmark: UiBookmark }) {
           </span>
         </div>
       </div>
-    </Link>
+    </article>
   )
 }
 
 /** 横排行：Bookmark List 页面 */
-export function BookmarkRow({ bookmark }: { bookmark: UiBookmark }) {
+export function BookmarkRow({ bookmark, deleting, onDelete }: BookmarkItemProps) {
   return (
-    <Link
-      href={`/bookmarks/${bookmark.id}`}
-      className="group flex items-start gap-3.5 px-4 py-4 transition-colors hover:bg-accent/40 focus-visible:bg-accent/40 focus-visible:outline-none sm:px-6"
-    >
-      <SiteMark bookmark={bookmark} className="mt-0.5 size-7 text-[10px]" />
+    <article className="group flex items-start gap-3.5 px-4 py-4 transition-colors hover:bg-accent/40 sm:px-6">
+      <Link
+        href={`/bookmarks/${bookmark.id}`}
+        className="mt-0.5 rounded-md focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+      >
+        <SiteMark bookmark={bookmark} className="size-7 text-[10px]" />
+      </Link>
 
-      <div className="flex min-w-0 flex-1 flex-col gap-1.5">
+      <Link
+        href={`/bookmarks/${bookmark.id}`}
+        className="flex min-w-0 flex-1 flex-col gap-1.5 rounded-md focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+      >
         <div className="flex items-start gap-2">
           <h3 className="min-w-0 flex-1 text-sm leading-snug font-medium text-pretty decoration-border underline-offset-4 group-hover:underline">
             {bookmark.title}
@@ -113,6 +165,7 @@ export function BookmarkRow({ bookmark }: { bookmark: UiBookmark }) {
           {bookmark.starred ? (
             <Star className="mt-0.5 size-3.5 shrink-0 fill-dormant text-dormant" />
           ) : null}
+          <SourceBadge bookmark={bookmark} />
         </div>
 
         <p className="line-clamp-2 text-[13px] leading-relaxed text-muted-foreground">
@@ -130,7 +183,7 @@ export function BookmarkRow({ bookmark }: { bookmark: UiBookmark }) {
           </span>
           <span>{bookmark.readingMinutes} 分钟</span>
         </div>
-      </div>
+      </Link>
 
       <div className="hidden w-28 shrink-0 flex-col items-end gap-2 sm:flex">
         <Badge
@@ -156,6 +209,19 @@ export function BookmarkRow({ bookmark }: { bookmark: UiBookmark }) {
           </div>
         ) : null}
       </div>
-    </Link>
+      {onDelete ? (
+        <Button
+          type="button"
+          variant="ghost"
+          size="icon-sm"
+          aria-label={`删除 ${bookmark.title}`}
+          disabled={deleting}
+          onClick={() => onDelete(bookmark)}
+          className="shrink-0 text-muted-foreground opacity-100 hover:text-destructive sm:opacity-0 sm:group-hover:opacity-100 sm:focus-visible:opacity-100"
+        >
+          <Trash2 />
+        </Button>
+      ) : null}
+    </article>
   )
 }

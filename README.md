@@ -22,7 +22,7 @@ Next.js（App Router）+ TypeScript + Tailwind CSS + Supabase（Postgres + Auth 
 
 1. 到 [supabase.com](https://supabase.com) 新建项目。
 2. 在 `Authentication → Providers → Email` 里**关闭** "Confirm email"（无需邮件验证）。
-3. 打开 SQL Editor，依次执行 [`supabase/migrations/0001_init.sql`](supabase/migrations/0001_init.sql)（建表 + RLS 策略 + 触发器）与 [`supabase/migrations/0002_reading_lifecycle.sql`](supabase/migrations/0002_reading_lifecycle.sql)（阅读生命周期字段）。
+3. 打开 SQL Editor，依次执行 [`supabase/migrations/0001_init.sql`](supabase/migrations/0001_init.sql)（建表 + RLS 策略 + 触发器）、[`supabase/migrations/0002_reading_lifecycle.sql`](supabase/migrations/0002_reading_lifecycle.sql)（阅读生命周期字段）与 [`supabase/migrations/0003_dedupe.sql`](supabase/migrations/0003_dedupe.sql)（去重 + 同用户 URL 唯一约束）。
 4. 复制项目 URL 和 anon key（`Project Settings → API`）。
 
 ### 2. 配置环境变量
@@ -75,7 +75,7 @@ lib/
   format.ts               # 时间/主题配色等 UI 工具
   supabase/               # 客户端 + session 中间件
   auth.ts                 # 获取当前用户
-supabase/migrations/      # 0001 建表+RLS / 0002 阅读生命周期
+supabase/migrations/      # 0001 建表+RLS / 0002 阅读生命周期 / 0003 去重约束
 docs/                     # 设计文档（DECISIONS / DESIGN / PRODUCT_VISION）
 ```
 

@@ -1,11 +1,12 @@
 'use client'
 
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
 import { ExternalLink, Loader2, Save } from 'lucide-react'
 import { toast } from 'sonner'
 import { updateBookmark } from '@/lib/api'
+import { htmlToMarkdown } from '@/lib/markdown'
 import { Button } from '@/components/ui/button'
 import {
   Card,
@@ -42,6 +43,36 @@ export function BookmarkEditForm({
   const [content, setContent] = useState(bookmark.content)
   const [status, setStatus] = useState<ReadStatus>(bookmark.readStatus)
   const [saving, setSaving] = useState(false)
+  const contentRef = useRef<HTMLTextAreaElement>(null)
+
+  function insertContentAtSelection(text: string) {
+    const textarea = contentRef.current
+    const start = textarea?.selectionStart ?? content.length
+    const end = textarea?.selectionEnd ?? content.length
+    const prefix = content.slice(0, start)
+    const suffix = content.slice(end)
+    const spacerBefore = prefix && !prefix.endsWith('\n') ? '\n\n' : ''
+    const spacerAfter = suffix && !suffix.startsWith('\n') ? '\n\n' : ''
+    const next = `${prefix}${spacerBefore}${text}${spacerAfter}${suffix}`
+    setContent(next)
+    requestAnimationFrame(() => {
+      const pos = prefix.length + spacerBefore.length + text.length
+      textarea?.setSelectionRange(pos, pos)
+      textarea?.focus()
+    })
+  }
+
+  function handleContentPaste(e: React.ClipboardEvent<HTMLTextAreaElement>) {
+    const html = e.clipboardData.getData('text/html')
+    if (!html) return
+    const markdown = htmlToMarkdown(html).trim()
+    if (!markdown) return
+    e.preventDefault()
+    insertContentAtSelection(markdown)
+    toast.success('已清洗网页内容', {
+      description: 'HTML 已转换为 Markdown，可继续调整后保存。',
+    })
+  }
 
   async function submit(e: React.FormEvent) {
     e.preventDefault()
@@ -214,12 +245,14 @@ export function BookmarkEditForm({
       <Card className="shadow-none">
         <CardHeader>
           <CardTitle className="text-sm">正文</CardTitle>
-          <CardDescription className="text-xs">Markdown 格式。修改后会覆盖抓取内容。</CardDescription>
+          <CardDescription className="text-xs">Markdown 格式。可从原网页复制正文，粘贴时会自动清洗。</CardDescription>
         </CardHeader>
         <CardContent>
           <Textarea
+            ref={contentRef}
             value={content}
             onChange={(e) => setContent(e.target.value)}
+            onPaste={handleContentPaste}
             className="min-h-64 font-mono text-xs leading-relaxed"
             placeholder="# 正文…"
           />

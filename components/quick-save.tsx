@@ -31,6 +31,10 @@ export function QuickSave() {
         toast.info('已收藏过', {
           description: '这篇之前已经收藏，为你打开原来的条目。',
         })
+      } else if (res.fetchError) {
+        toast.warning('已收藏，但正文需要补充', {
+          description: '网页可能有反爬或安全检测，可以到详情页编辑补充正文。',
+        })
       } else {
         toast.success('已收藏', {
           description: res.suggestedTags?.length

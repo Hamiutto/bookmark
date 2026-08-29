@@ -1,6 +1,8 @@
 import { JSDOM } from "jsdom";
 import { Readability } from "@mozilla/readability";
 import TurndownService from "turndown";
+import { cleanExtractedMarkdown } from "@/lib/markdown";
+import { cleanExtractedTitle } from "@/lib/title";
 
 export interface ExtractResult {
   url: string;
@@ -19,6 +21,53 @@ export interface ExtractResult {
 
 const UA =
   "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36";
+
+const FALLBACK_SELECTORS = [
+  "article",
+  "main",
+  "[role='main']",
+  ".main-page-content",
+  ".article-content",
+  ".article__content",
+  ".post-content",
+  ".post__content",
+  ".entry-content",
+  ".content",
+  ".markdown-body",
+  ".doc-content",
+  ".documentation",
+  "#content",
+  "#main",
+];
+
+const REMOVE_SELECTORS = [
+  "script",
+  "style",
+  "noscript",
+  "nav",
+  "aside",
+  "footer",
+  "form",
+  "button",
+  "svg",
+  "canvas",
+  "iframe",
+  "[hidden]",
+  "[aria-hidden='true']",
+  ".advertisement",
+  ".ads",
+  ".ad",
+  ".banner",
+  ".breadcrumb",
+  ".breadcrumbs",
+  ".sidebar",
+  ".toc",
+  ".table-of-contents",
+  ".pagination",
+  ".related",
+  ".share",
+  ".social",
+];
 
 /** 校验 URL：仅 http/https，且拒绝内网/本机地址（防 SSRF） */
 export function isValidPublicUrl(raw: string): boolean {
@@ -66,7 +115,178 @@ function parsePublishedAt(doc: Document): string | null {
   return null;
 }
 
-/** 核心抓取链路：fetch → jsdom → Readability → Turndown */
+function createTurndown(): TurndownService {
+  const turndown = new TurndownService({
+    headingStyle: "atx",
+    codeBlockStyle: "fenced",
+    bulletListMarker: "-",
+  });
+  turndown.remove(["script", "style", "noscript"]);
+  return turndown;
+}
+
+function normalizeSpace(text: string): string {
+  return text.replace(/\s+/g, " ").trim();
+}
+
+function collectJsonLdTitles(value: unknown, out: string[]): void {
+  if (!value || out.length >= 8) return;
+  if (Array.isArray(value)) {
+    value.forEach((item) => collectJsonLdTitles(item, out));
+    return;
+  }
+  if (typeof value !== "object") return;
+
+  const record = value as Record<string, unknown>;
+  for (const key of ["headline", "name"]) {
+    const candidate = record[key];
+    if (typeof candidate === "string") out.push(candidate);
+  }
+  collectJsonLdTitles(record["@graph"], out);
+  collectJsonLdTitles(record.mainEntity, out);
+}
+
+function jsonLdTitles(doc: Document): string[] {
+  const titles: string[] = [];
+  doc.querySelectorAll('script[type="application/ld+json"]').forEach((script) => {
+    const raw = script.textContent?.trim();
+    if (!raw) return;
+    try {
+      collectJsonLdTitles(JSON.parse(raw), titles);
+    } catch {
+      /* ignore malformed JSON-LD */
+    }
+  });
+  return titles;
+}
+
+function extractTitle(doc: Document, url: string): string | null {
+  const candidates = [
+    meta(doc, 'meta[property="og:title"]'),
+    meta(doc, 'meta[name="twitter:title"]'),
+    meta(doc, 'meta[name="parsely-title"]'),
+    meta(doc, 'meta[name="sailthru.title"]'),
+    meta(doc, 'meta[name="dc.title"]'),
+    ...jsonLdTitles(doc),
+    doc.querySelector("h1")?.textContent ?? null,
+    doc.querySelector("title")?.textContent ?? null,
+  ];
+
+  for (const candidate of candidates) {
+    const title = cleanExtractedTitle(candidate, url);
+    if (title) return title;
+  }
+  return null;
+}
+
+function excerptFrom(text: string, fallback: string | null): string | null {
+  const clean = normalizeSpace(text);
+  if (clean) return clean.slice(0, 180);
+  return fallback;
+}
+
+function cloneReadableElement(element: Element, baseUrl: string): Element {
+  const clone = element.cloneNode(true) as Element;
+  clone.querySelectorAll(REMOVE_SELECTORS.join(",")).forEach((el) => el.remove());
+  clone.querySelectorAll("a[href]").forEach((el) => {
+    const href = el.getAttribute("href");
+    if (!href) return;
+    try {
+      el.setAttribute("href", new URL(href, baseUrl).toString());
+    } catch {
+      /* keep original */
+    }
+  });
+  clone.querySelectorAll("img[src]").forEach((el) => {
+    const src = el.getAttribute("src");
+    if (!src) return;
+    try {
+      el.setAttribute("src", new URL(src, baseUrl).toString());
+    } catch {
+      /* keep original */
+    }
+  });
+  return clone;
+}
+
+function linkDensity(element: Element): number {
+  const textLen = normalizeSpace(element.textContent ?? "").length;
+  if (textLen === 0) return 1;
+  let linkTextLen = 0;
+  element.querySelectorAll("a").forEach((link) => {
+    linkTextLen += normalizeSpace(link.textContent ?? "").length;
+  });
+  return linkTextLen / textLen;
+}
+
+function candidateScore(element: Element, title: string | null): number {
+  const text = normalizeSpace(element.textContent ?? "");
+  const textLen = text.length;
+  if (textLen < 80) return 0;
+
+  const paragraphCount = element.querySelectorAll("p, li, blockquote, pre").length;
+  const headingCount = element.querySelectorAll("h1, h2, h3").length;
+  const density = linkDensity(element);
+  const titleBonus = title && text.includes(title.slice(0, 24)) ? 200 : 0;
+  const lengthScore = Math.min(textLen, 6000);
+  const structureScore = Math.min(paragraphCount * 80 + headingCount * 40, 1200);
+  const linkPenalty = density > 0.35 ? Math.round(density * 2500) : 0;
+
+  return lengthScore + structureScore + titleBonus - linkPenalty;
+}
+
+function extractFallback(
+  doc: Document,
+  baseUrl: string,
+  title: string | null,
+  description: string | null,
+): Pick<ExtractResult, "contentMd" | "plainText" | "excerpt"> | null {
+  const seen = new Set<Element>();
+  const candidates: { element: Element; score: number }[] = [];
+
+  for (const selector of FALLBACK_SELECTORS) {
+    doc.querySelectorAll(selector).forEach((element) => {
+      if (seen.has(element)) return;
+      seen.add(element);
+      const clone = cloneReadableElement(element, baseUrl);
+      const score = candidateScore(clone, title);
+      if (score > 0) candidates.push({ element: clone, score });
+    });
+  }
+
+  if (!candidates.length && doc.body) {
+    const clone = cloneReadableElement(doc.body, baseUrl);
+    const score = candidateScore(clone, title);
+    if (score > 0) candidates.push({ element: clone, score });
+  }
+
+  const best = candidates.sort((a, b) => b.score - a.score)[0];
+  if (!best) return null;
+
+  const plainText = normalizeSpace(best.element.textContent ?? "");
+  const contentMd = cleanExtractedMarkdown(createTurndown().turndown(best.element.innerHTML));
+  if (!contentMd || plainText.length < 80) return null;
+
+  return {
+    contentMd,
+    plainText,
+    excerpt: excerptFrom(plainText, description),
+  };
+}
+
+function shouldUseFallback(
+  readabilityText: string | null,
+  readabilityMd: string | null,
+  fallbackText: string | null,
+): boolean {
+  const readLen = normalizeSpace(readabilityText ?? readabilityMd ?? "").length;
+  const fallbackLen = normalizeSpace(fallbackText ?? "").length;
+  if (fallbackLen < 300) return false;
+  if (readLen < 300) return true;
+  return fallbackLen > readLen * 1.6 && fallbackLen - readLen > 800;
+}
+
+/** 核心抓取链路：fetch → jsdom → Readability/DOM fallback → Turndown */
 export async function extractContent(url: string): Promise<ExtractResult> {
   const res = await fetch(url, {
     headers: {
@@ -96,11 +316,7 @@ export async function extractContent(url: string): Promise<ExtractResult> {
   const dom = new JSDOM(html, { url: finalUrl });
   const doc = dom.window.document;
 
-  const title =
-    meta(doc, 'meta[property="og:title"]') ||
-    meta(doc, 'meta[name="twitter:title"]') ||
-    doc.querySelector("title")?.textContent?.trim() ||
-    null;
+  const title = extractTitle(doc, finalUrl);
   const description =
     meta(doc, 'meta[name="description"]') ||
     meta(doc, 'meta[property="og:description"]');
@@ -125,15 +341,17 @@ export async function extractContent(url: string): Promise<ExtractResult> {
   const article = reader.parse();
 
   if (article?.content) {
-    const turndown = new TurndownService({
-      headingStyle: "atx",
-      codeBlockStyle: "fenced",
-      bulletListMarker: "-",
-    });
-    turndown.remove(["script", "style", "noscript"]);
-    contentMd = turndown.turndown(article.content);
+    const turndown = createTurndown();
+    contentMd = cleanExtractedMarkdown(turndown.turndown(article.content));
     plainText = article.textContent ?? null;
     excerpt = article.excerpt ?? description ?? null;
+  }
+
+  const fallback = extractFallback(doc, finalUrl, title, description);
+  if (fallback && shouldUseFallback(plainText, contentMd, fallback.plainText)) {
+    contentMd = fallback.contentMd;
+    plainText = fallback.plainText;
+    excerpt = fallback.excerpt;
   }
 
   return {

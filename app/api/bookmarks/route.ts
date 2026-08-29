@@ -2,9 +2,10 @@ import { NextRequest, NextResponse } from "next/server";
 import { getCurrentUser } from "@/lib/auth";
 import { createClient } from "@/lib/supabase/server";
 import { extractContent, isValidPublicUrl, type ExtractResult } from "@/lib/extract";
-import { assessQuality } from "@/lib/quality";
+import { assessQuality, type QualityResult } from "@/lib/quality";
 import { generateAiMetadata, type AiResult } from "@/lib/ai";
 import { flattenTags } from "@/lib/bookmarks";
+import { fallbackTitleFromUrl } from "@/lib/title";
 
 export const runtime = "nodejs";
 export const maxDuration = 60;
@@ -133,9 +134,12 @@ export async function POST(req: NextRequest) {
   }
 
   // 2. 质量评分
-  const quality = extract
+  const quality: QualityResult = extract
     ? assessQuality(extract)
     : { status: "failed" as const, missingFields: ["content"] };
+  if (quality.status === "failed" && !fetchError) {
+    fetchError = quality.message ?? "正文抓取结果不可靠，已降级为手动补全";
+  }
 
   // 3. AI 增强（可降级，失败不阻塞）
   let ai: AiResult = { aiSummary: null, topic: null, suggestedTags: [] };
@@ -143,20 +147,22 @@ export async function POST(req: NextRequest) {
     ai = await generateAiMetadata(extract);
   }
 
+  const keepExtractedContent = quality.status !== "failed";
+
   const record = {
     user_id: user.id,
     url,
     final_url: extract?.finalUrl ?? url,
     canonical_url: extract?.canonicalUrl ?? null,
-    title: extract?.title ?? null,
-    description: extract?.description ?? null,
+    title: extract?.title ?? fallbackTitleFromUrl(url),
+    description: keepExtractedContent ? (extract?.description ?? null) : null,
     site_name: extract?.siteName ?? null,
     author: extract?.author ?? null,
     published_at: extract?.publishedAt ?? null,
     image_url: extract?.imageUrl ?? null,
-    content_md: extract?.contentMd ?? null,
-    plain_text: extract?.plainText ?? null,
-    excerpt: extract?.excerpt ?? null,
+    content_md: keepExtractedContent ? (extract?.contentMd ?? null) : null,
+    plain_text: keepExtractedContent ? (extract?.plainText ?? null) : null,
+    excerpt: keepExtractedContent ? (extract?.excerpt ?? null) : null,
     ai_summary: ai.aiSummary,
     topic: ai.topic,
     source_status: quality.status,
