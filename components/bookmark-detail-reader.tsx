@@ -486,7 +486,7 @@ export function BookmarkDetailReader({
   }
 
   return (
-    <div className="flex flex-col gap-8 xl:pr-[22rem]">
+    <div className="flex flex-col gap-8 min-[1120px]:pr-[22rem]">
       {/* 正文区 */}
       <div className="flex min-w-0 flex-col gap-4">
         <div className="flex items-center gap-2">
@@ -630,14 +630,14 @@ export function BookmarkDetailReader({
           </TabsContent>
         </Tabs>
 
-        <div className="hidden pt-4 xl:block">{renderRelatedCard()}</div>
+        <div className="hidden pt-4 min-[1120px]:block">{renderRelatedCard()}</div>
       </div>
 
       {/* 侧栏 */}
-      <aside className="flex w-full flex-col gap-4 xl:fixed xl:top-20 xl:right-8 xl:z-20 xl:w-80">
+      <aside className="flex w-full flex-col gap-4 min-[1120px]:fixed min-[1120px]:top-20 min-[1120px]:right-8 min-[1120px]:z-20 min-[1120px]:w-80">
         {renderReadingStatusCard()}
         {renderNoteCard()}
-        <div className="xl:hidden">{renderRelatedCard()}</div>
+        <div className="min-[1120px]:hidden">{renderRelatedCard()}</div>
       </aside>
     </div>
   )
