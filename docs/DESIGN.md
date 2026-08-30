@@ -50,7 +50,7 @@ Supabase Postgres（RLS 按用户隔离）
 | 数据库 + 认证 | Supabase（Postgres + Auth + RLS） | 一个服务同时提供持久化存储与邮箱登录，按用户行级隔离 |
 | 数据访问 | `@supabase/supabase-js`（服务端 + `@supabase/ssr`） | 配合 RLS 自动隔离，无需 Prisma |
 | 网页抓取 | 服务端 `fetch`（Node 原生） | 设置浏览器 UA 头 + 超时 + 重定向 |
-| 正文提取 | `jsdom` + `@mozilla/readability` + DOM fallback | Readability 为主；当结果过短时，从 `article` / `main` / `.main-page-content` 等常见正文容器中打分选取；标题单独从 meta / JSON-LD / h1 / title 提取 |
+| 正文提取 | `jsdom@24.1.3` + `@mozilla/readability` + DOM fallback | Readability 为主；当结果过短时，从 `article` / `main` / `.main-page-content` 等常见正文容器中打分选取；标题单独从 meta / JSON-LD / h1 / title 提取；锁定 jsdom 24 避开 jsdom 30 在 Vercel Function 中的 ESM/CJS 加载冲突 |
 | HTML→MD | `turndown` | 事实标准 |
 | 清洗 | `sanitize-html` | 清洗粘贴进来的 HTML，白名单过滤 |
 | LLM 摘要/标签 | DeepSeek API（OpenAI 兼容，可替换） | 生成摘要 + 建议标签；增强层，失败不阻塞 |
@@ -329,6 +329,8 @@ bookmark-app/
 3. 项目接入 Vercel，配置上述环境变量。
 4. seed 一个 demo 账号，README 写清 demo 邮箱/密码 + 线上地址。
 
+> **当前节点（2026-08-29）**：用户已完成 Vercel 部署，项目进入线上真实测试阶段。后续先用真实账号与真实 URL 验证主流程，并根据测试反馈做小范围完善；浏览器插件暂缓，等 Web 基础形态确认稳定后再评估最小插件原型。
+
 ## 11. 7 天执行计划（风险前置到整块时间）
 
 | 天 | 时间类型 | 内容 |
@@ -344,7 +346,7 @@ bookmark-app/
 > 完整产品愿景见 [PRODUCT_VISION.md](./PRODUCT_VISION.md)：Smart Bookmark → Knowledge Library → Personal Knowledge Base → Personal Knowledge Assistant。
 
 - **Phase 1（本期）**：邮箱登录 + 核心收藏 + Markdown + 标签/搜索 + 增删改 + AI 摘要/标签/主题 + Dashboard/重新发现 + 相关收藏（轻量关联）。
-- **Phase 2**：**浏览器插件一键收藏**（插件内 Readability→Turndown→POST 同一套 API）；找回密码、OAuth 第三方登录等进阶账号能力；「今日重新发现」每日模块。
+- **Phase 2**：**浏览器插件一键收藏**（Web 版稳定后再做最小原型，优先考虑读取当前页 URL/标题并跳转到线上站保存；插件内 Readability→Turndown→POST 同一套 API 作为后续增强）；找回密码、OAuth 第三方登录等进阶账号能力；「今日重新发现」每日模块。
 - **Phase 3**：语义搜索（含**跨语言**：多语言 embedding 统一向量空间，中文查询命中英文内容）+ 内容聚类 + 知识网络（embedding + pgvector）；Postgres 全文检索、导入浏览器书签、导出 .md。
 - **Phase 4**：Playwright 抓 JS 站、封面图、更精细的 AI 摘要/打标签；Personal Knowledge Assistant（基于个人收藏的对话问答）。
 - **Phase 5**：移动端/PWA、协作共享、RSS 订阅。
@@ -362,17 +364,18 @@ bookmark-app/
 
 ## 14. 当前进度（截至 2026-08-29）
 
-**后端 + 前端已全部完成，`next build` 通过。**
+**后端 + 前端已全部完成，`next build` 通过；用户已完成 Vercel 部署，当前进入线上真实测试与小修阶段。**
 
 | 模块 | 状态 | 说明 |
 |---|---|---|
 | 数据库 + RLS | ✅ 完成 | 0001（建表 + RLS + 触发器 + bump_open_count）+ 0002（阅读生命周期字段）+ 0003（去重 + 唯一约束，已在 Supabase 执行） |
 | 抓取链路 | ✅ 完成 | fetch → jsdom → Readability + DOM fallback → Turndown，SSRF 防护 + 9s 超时；标题独立提取、站点级坏标题过滤与友好兜底 |
-| 质量评分 | ✅ 完成 | complete / partial / manual / failed + missingFields；含 blocked / incomplete / no_article / short 内部原因 |
+| 质量评分 | ✅ 完成 | complete / partial / manual / failed + missingFields；含 blocked / incomplete / no_article / short 内部原因；已补阿里云验证码 / WAF 等强反爬信号 |
 | AI 增强层 | ✅ 完成 | DeepSeek 摘要 / 主题 / 标签，失败降级不阻塞 |
 | API 路由 | ✅ 完成 | bookmarks / [id] / [id]/open / tags / stats，均鉴权；PATCH 支持阅读生命周期字段 |
 | 登录 session | ✅ 完成 | proxy.ts + lib/auth.ts + login + auth/callback |
 | 前端 UI | ✅ 完成 | v0 设计（design tokens + base-ui 原语）已整合：登录 / 列表 / 详情 / 编辑 / 新建 / 主题 / Dashboard；首页补日期与动态收藏摘要；顶栏与列表空态去掉重复手动添加入口；主导航收敛为阅览 / 收藏 / 主题；列表直接删除、原文复制/下载、固定可折叠侧栏已补齐；详情页中间自然滚动，右侧整栏 v0 式 sticky 并支持内部滚动 |
-| 部署 + demo | ⏳ 待做 | 需 Supabase 项目 + 环境变量 + Vercel |
+| 部署 | ✅ 完成 | 用户已部署到 Vercel，开始线上测试 |
+| 线上测试 + demo | ⏳ 进行中 | 用真实账号/真实 URL 验证主流程；已修复 Vercel `jsdom@30` 加载 500 与反爬脚本撑破详情页问题；后续补演示截图/录屏 |
 
-**待用户提供**：Supabase URL + anon key（建项目后依次执行 0001、0002、0003；当前远端已确认跑过 0003）、DeepSeek key（可选）。
+**当前协作重点**：收集线上测试反馈，优先修复影响演示/评审的主链路问题；插件暂不启动，待 Web 基础体验确认稳定后再评估轻量浏览器插件。

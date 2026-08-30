@@ -197,19 +197,19 @@
     @apply mt-8 mb-2 text-base font-medium tracking-tight text-foreground;
   }
   p {
-    @apply my-4 text-[0.95rem] leading-relaxed text-foreground/85;
+    @apply my-4 text-[0.95rem] leading-relaxed text-foreground/85 [overflow-wrap:anywhere];
   }
   ul {
     @apply my-4 flex flex-col gap-2 pl-5;
   }
   li {
-    @apply list-disc text-[0.95rem] leading-relaxed text-foreground/85 marker:text-muted-foreground;
+    @apply list-disc text-[0.95rem] leading-relaxed text-foreground/85 [overflow-wrap:anywhere] marker:text-muted-foreground;
   }
   blockquote {
-    @apply my-6 border-l-2 border-dormant pl-4 text-[0.95rem] leading-relaxed text-foreground/70 italic;
+    @apply my-6 border-l-2 border-dormant pl-4 text-[0.95rem] leading-relaxed text-foreground/70 italic [overflow-wrap:anywhere];
   }
   code {
-    @apply rounded-sm bg-muted px-1.5 py-0.5 font-mono text-[0.82em] text-foreground;
+    @apply rounded-sm bg-muted px-1.5 py-0.5 font-mono text-[0.82em] text-foreground [overflow-wrap:anywhere];
   }
   pre {
     @apply my-5 overflow-x-auto rounded-lg bg-muted p-4 font-mono text-xs leading-relaxed;
@@ -221,7 +221,7 @@
     @apply font-medium text-foreground;
   }
   a {
-    @apply text-primary underline decoration-primary/30 underline-offset-4;
+    @apply text-primary underline decoration-primary/30 underline-offset-4 [overflow-wrap:anywhere];
   }
   hr {
     @apply my-8 border-border;

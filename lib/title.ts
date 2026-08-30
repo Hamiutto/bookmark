@@ -56,6 +56,20 @@ const SITE_BAD_TITLE_PATTERNS: Array<[RegExp, RegExp[]]> = [
   ],
 ];
 
+const GENERIC_SLUGS = new Set([
+  "article",
+  "articles",
+  "blog",
+  "content",
+  "detail",
+  "details",
+  "news",
+  "newsroom",
+  "post",
+  "posts",
+  "story",
+]);
+
 export function hostFromUrl(url: string): string {
   try {
     return new URL(url).hostname.replace(/^www\./, "");
@@ -89,6 +103,7 @@ function isBadTitleForSite(title: string, rawUrl: string | null | undefined): bo
 
 function isUsefulSlug(part: string): boolean {
   const slug = part.trim();
+  if (GENERIC_SLUGS.has(slug.toLowerCase())) return false;
   if (!slug || /^\d+$/.test(slug)) return false;
   if (/^[a-z]$/i.test(slug)) return false;
   if (/^[a-z0-9]{2,3}$/i.test(slug)) return false;

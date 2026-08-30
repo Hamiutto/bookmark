@@ -442,6 +442,47 @@
 
 ---
 
+## I19 · Vercel 部署后收藏接口 500，本地正常
+
+| 字段 | 内容 |
+|---|---|
+| 状态 | 已修复 |
+| 类型 | 环境配置 / 功能缺陷 |
+| 反馈日期 | 2026-08-30 |
+| 涉及文件 | [package.json](../package.json)、[package-lock.json](../package-lock.json)、[lib/extract.ts](../lib/extract.ts) |
+
+**反馈问题**：同一个网址在本地开发环境可以正常收藏，但部署到 Vercel 后提示「收藏失败」。Vercel 日志显示 `POST /api/bookmarks` 500。
+
+**问题原因**：线上函数在加载 `jsdom@30.0.1` 时触发 ESM/CJS 兼容问题：`html-encoding-sniffer@6` 通过 CommonJS `require()` 加载 `@exodus/bytes/encoding-lite.js`，而后者是 ESM，Vercel 运行时报 `ERR_REQUIRE_ESM`，导致 API 路由在业务逻辑执行前崩溃。
+
+**修改方案**：将 `jsdom` 从 `30.0.1` 降级到 Vercel/Node 运行时更稳的 `24.1.3`，同步将 `@types/jsdom` 降到 `21.1.7`。当前项目只使用 `new JSDOM(html, { url })` 的基础能力，不依赖 jsdom 30 的新特性。
+
+**修复说明**：已实现。`package.json` / `package-lock.json` 已更新；降级后移除了触发线上 500 的 `@exodus/bytes` 依赖链。
+
+---
+
+## I20 · 阿里云/WAF 反爬脚本被当正文保存并撑破详情页
+
+| 字段 | 内容 |
+|---|---|
+| 状态 | 已修复 |
+| 类型 | 功能缺陷 |
+| 反馈日期 | 2026-08-30 |
+| 涉及文件 | [lib/quality.ts](../lib/quality.ts)、[lib/title.ts](../lib/title.ts)、[app/globals.css](../app/globals.css)、[components/bookmark-detail-reader.tsx](../components/bookmark-detail-reader.tsx) |
+
+**反馈问题**：本地收藏虎嗅等触发反爬的网址后，详情页显示阿里云验证码 / WAF 脚本片段，并因超长 token 没有换行而撑出整页横向滚动。
+
+**问题原因**：质量评分没有覆盖 `CF_APP_WAF`、`AC_Opt`、阿里云验证码组件、滑块/无痕验证等强反爬信号，导致验证脚本被判为 `partial` 而不是 `failed`；阅读器普通段落与原文区也缺少针对超长连续字符串的局部断行约束。
+
+**修改方案**：
+1. 在 `BLOCK_KEYWORDS` 中补充阿里云验证码 / WAF / 人机识别强信号，命中后降级为 `failed`，不保存脏正文、不跑 AI。
+2. 阅读区 `.prose-reader` 与详情页手写 Markdown 渲染节点增加 `overflow-wrap:anywhere`，防止漏网长 token 撑破布局。
+3. 标题兜底过滤 `article` / `news` / `post` 等通用 URL slug，避免反爬失败时显示 `huxiu.com · article` 这类无信息标题。
+
+**修复说明**：已实现。新收藏同类反爬页面会进入手动补全状态；已存在的脏数据需要删除后重收，或进入编辑页清空/补充正文。
+
+---
+
 ## 已解决（历史）
 
 ### H1 · `.npmrc` 国内镜像导致 Vercel 构建受影响

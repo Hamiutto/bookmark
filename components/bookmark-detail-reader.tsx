@@ -77,7 +77,7 @@ function MarkdownContent({ content }: { content: string }) {
     .filter(Boolean)
 
   return (
-    <div className="flex flex-col gap-4">
+    <div className="flex min-w-0 max-w-full flex-col gap-4 [overflow-wrap:anywhere]">
       {blocks.map((block, i) => {
         if (block.startsWith('```')) {
           const code = block.replace(/^```[^\n]*\n?/, '').replace(/```$/, '')
@@ -176,9 +176,9 @@ function MarkdownContent({ content }: { content: string }) {
                 .split('\n')
                 .map((l) => l.replace(/^[-*]\s/, ''))
                 .map((item, j) => (
-                  <li key={j} className="flex gap-2 text-sm leading-relaxed">
+                  <li key={j} className="flex min-w-0 gap-2 text-sm leading-relaxed [overflow-wrap:anywhere]">
                     <span className="mt-2 size-1 shrink-0 rounded-full bg-foreground/40" />
-                    <span dangerouslySetInnerHTML={{ __html: renderInline(item) }} />
+                    <span className="min-w-0" dangerouslySetInnerHTML={{ __html: renderInline(item) }} />
                   </li>
                 ))}
             </ul>
@@ -188,8 +188,9 @@ function MarkdownContent({ content }: { content: string }) {
           return (
             <ol key={i} className="flex flex-col gap-1.5 pl-5">
               {block.split('\n').map((item, j) => (
-                <li key={j} className="list-decimal text-sm leading-relaxed">
+                <li key={j} className="list-decimal text-sm leading-relaxed [overflow-wrap:anywhere]">
                   <span
+                    className="min-w-0"
                     dangerouslySetInnerHTML={{ __html: renderInline(item.replace(/^\d+\.\s/, '')) }}
                   />
                 </li>
@@ -200,7 +201,7 @@ function MarkdownContent({ content }: { content: string }) {
         return (
           <p
             key={i}
-            className="text-[15px] leading-[1.8]"
+            className="text-[15px] leading-[1.8] [overflow-wrap:anywhere]"
             dangerouslySetInnerHTML={{ __html: renderInline(block.replace(/\n/g, ' ')) }}
           />
         )
@@ -480,7 +481,7 @@ export function BookmarkDetailReader({
           </TabsList>
 
           <TabsContent value="read" className="pt-4">
-            <div className="prose-reader">
+            <div className="prose-reader min-w-0 max-w-full [overflow-wrap:anywhere]">
               <MarkdownContent content={bookmark.content} />
             </div>
           </TabsContent>
@@ -514,7 +515,7 @@ export function BookmarkDetailReader({
                   </Button>
                 </div>
               </div>
-              <pre className="overflow-x-auto rounded-lg border border-border bg-muted/40 p-4 font-mono text-xs leading-relaxed whitespace-pre-wrap">
+              <pre className="max-w-full overflow-x-auto rounded-lg border border-border bg-muted/40 p-4 font-mono text-xs leading-relaxed whitespace-pre-wrap [overflow-wrap:anywhere]">
                 {bookmark.content || '（无原文）'}
               </pre>
             </div>
