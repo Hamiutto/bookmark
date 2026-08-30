@@ -524,67 +524,69 @@ export function BookmarkDetailReader({
       </div>
 
       {/* 侧栏 */}
-      <aside className="flex w-full shrink-0 flex-col gap-4 lg:sticky lg:top-20 lg:max-h-[calc(100svh-5rem)] lg:w-80 lg:overflow-y-auto lg:overscroll-contain lg:pb-4 lg:pr-1">
-        <Card className="shadow-none">
-          <CardHeader>
-            <CardTitle className="text-sm">阅读状态</CardTitle>
-          </CardHeader>
-          <CardContent className="flex flex-col gap-4">
-            <div className="grid grid-cols-3 gap-1 rounded-lg bg-muted p-1">
-              {STATUSES.map((s) => (
-                <button
-                  key={s.value}
-                  type="button"
-                  onClick={() => setReadStatus(s.value)}
-                  className={cn(
-                    'rounded-md px-1 py-1.5 text-xs font-medium transition-colors',
-                    status === s.value
-                      ? 'bg-background text-foreground shadow-sm'
-                      : 'text-muted-foreground hover:text-foreground',
-                  )}
-                >
-                  {s.label}
-                </button>
-              ))}
-            </div>
+      <aside className="flex w-full shrink-0 flex-col gap-4 lg:w-80">
+        <div className="flex flex-col gap-4 lg:sticky lg:top-20">
+          <Card className="shadow-none">
+            <CardHeader>
+              <CardTitle className="text-sm">阅读状态</CardTitle>
+            </CardHeader>
+            <CardContent className="flex flex-col gap-4">
+              <div className="grid grid-cols-3 gap-1 rounded-lg bg-muted p-1">
+                {STATUSES.map((s) => (
+                  <button
+                    key={s.value}
+                    type="button"
+                    onClick={() => setReadStatus(s.value)}
+                    className={cn(
+                      'rounded-md px-1 py-1.5 text-xs font-medium transition-colors',
+                      status === s.value
+                        ? 'bg-background text-foreground shadow-sm'
+                        : 'text-muted-foreground hover:text-foreground',
+                    )}
+                  >
+                    {s.label}
+                  </button>
+                ))}
+              </div>
 
-            <Progress value={progress}>
-              <ProgressLabel className="text-xs text-muted-foreground">
-                阅读进度
-              </ProgressLabel>
-              <ProgressValue />
-            </Progress>
+              <Progress value={progress}>
+                <ProgressLabel className="text-xs text-muted-foreground">
+                  阅读进度
+                </ProgressLabel>
+                <ProgressValue />
+              </Progress>
 
-            <div className="flex items-center justify-between text-xs text-muted-foreground">
-              <span className="flex items-center gap-1.5">
-                <Clock className="size-3.5" />
-                约 {bookmark.readingMinutes} 分钟
-              </span>
-              <span className="font-mono tabular-nums">{readStatusLabel[status]}</span>
-            </div>
-          </CardContent>
-        </Card>
+              <div className="flex items-center justify-between text-xs text-muted-foreground">
+                <span className="flex items-center gap-1.5">
+                  <Clock className="size-3.5" />
+                  约 {bookmark.readingMinutes} 分钟
+                </span>
+                <span className="font-mono tabular-nums">{readStatusLabel[status]}</span>
+              </div>
+            </CardContent>
+          </Card>
 
-        <Card className="shadow-none">
-          <CardHeader>
-            <CardTitle className="text-sm">我的笔记</CardTitle>
-            <CardDescription className="text-xs">记下为什么收藏它、何时想回来读。</CardDescription>
-          </CardHeader>
-          <CardContent className="flex flex-col gap-2">
-            <Textarea
-              value={note}
-              onChange={(e) => setNote(e.target.value)}
-              placeholder="例如：这篇讲的是 agent 编排的三种模式，下周汇报前重读…"
-              className="max-h-[38svh] min-h-28 resize-y overflow-y-auto text-sm"
-            />
-            <div className="flex justify-end">
-              <Button size="sm" variant="secondary" disabled={saving} onClick={saveNote}>
-                <Check data-icon="inline-start" />
-                保存笔记
-              </Button>
-            </div>
-          </CardContent>
-        </Card>
+          <Card className="shadow-none">
+            <CardHeader>
+              <CardTitle className="text-sm">我的笔记</CardTitle>
+              <CardDescription className="text-xs">记下为什么收藏它、何时想回来读。</CardDescription>
+            </CardHeader>
+            <CardContent className="flex flex-col gap-2">
+              <Textarea
+                value={note}
+                onChange={(e) => setNote(e.target.value)}
+                placeholder="例如：这篇讲的是 agent 编排的三种模式，下周汇报前重读…"
+                className="max-h-[34svh] min-h-32 resize-y overflow-y-auto text-sm"
+              />
+              <div className="flex justify-end">
+                <Button size="sm" variant="secondary" disabled={saving} onClick={saveNote}>
+                  <Check data-icon="inline-start" />
+                  保存笔记
+                </Button>
+              </div>
+            </CardContent>
+          </Card>
+        </div>
 
         <Card className="shadow-none">
           <CardHeader>
