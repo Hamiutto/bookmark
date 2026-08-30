@@ -646,6 +646,47 @@
 
 ---
 
+## I28 · SSRF 内网地址校验不完整
+
+| 字段 | 内容 |
+|---|---|
+| 状态 | 已修复 |
+| 类型 | 功能缺陷（安全加固） |
+| 反馈日期 | 2026-08-30 |
+| 涉及文件 | [lib/extract.ts](../lib/extract.ts) |
+
+**反馈问题**：抓取前对 URL 的校验只允许 http/https 协议，未拦截内网 / 回环 / 链路本地 / 云元数据等保留地址，存在 SSRF 风险——攻击者可提交 `http://127.0.0.1:xxxx` 或 `http://169.254.169.254/` 探测内网服务或云元数据接口。
+
+**问题原因**：原 `isValidPublicUrl` 仅判断协议为 http/https，不做 IP 归属判断；`fetch` 跟随重定向后也未复检，公网 URL 被 302 到内网地址仍会被读取。
+
+**修改方案**：
+1. 引入 `node:net` 的 `isIP`，新增 `isNonPublicIPv4` / `isNonPublicIPv6`，覆盖内网、回环、链路本地、CGNAT、组播、保留段及 IPv6 特殊范围。
+2. `isValidPublicUrl` 对 IP 字面量做归属判断；普通域名放行给 DNS / fetch 解析，并拦截 `localhost`、`.local`、`.internal`、`.home.arpa` 等 IANA 特殊用途后缀。
+3. `extractContent` 在 `fetch` 返回 `res.ok` 后，对重定向后的最终地址 `res.url` 再校验一次，命中非公网即抛错，防 302 重定向绕过。
+
+**修复说明**：已实现。`npx tsc --noEmit`、`npm run lint` 通过，45 组镜像测试用例（内网/保留/回环/合法公网）全部通过。
+
+---
+
+## I29 · 登录按钮 loading 提前消失，用户误以为未登录成功
+
+| 字段 | 内容 |
+|---|---|
+| 状态 | 已修复 |
+| 类型 | 体验优化 |
+| 反馈日期 | 2026-08-30 |
+| 涉及文件 | [app/login/page.tsx](../app/login/page.tsx) |
+
+**反馈问题**：点击登录后，登录按钮先出现 loading 转圈，但很快又变回原样；此时实际尚未登录成功，还需等待几秒才进入主页，容易让用户困惑是否登录成功。
+
+**问题原因**：`submit()` 在 `signInWithPassword` 返回后就 `setLoading(false)`，但该返回只代表「认证通过、session cookie 已写入」，不代表页面已进入；随后 `router.push('/')` 进入的 Dashboard 是服务端组件（`requireUser` + 多个 Supabase 查询），在 Vercel 上冷启动 + 数据库往返需数秒。App Router 里 `router.push` 不会立即切换页面，且项目无 `loading.tsx`，这几秒内停留在登录页但按钮已恢复原样。
+
+**修改方案**：用 React `useTransition` 把 `router.push('/')` + `router.refresh()` 包进 `startTransition`，按钮的 `disabled` 与转圈条件改为 `loading || isPending`，让 `isPending` 持续到 Dashboard 服务端渲染完成，避免按钮提前变回原样。
+
+**修复说明**：已实现。`npx tsc --noEmit` 类型检查通过。
+
+---
+
 ## 已解决（历史）
 
 ### H1 · `.npmrc` 国内镜像导致 Vercel 构建受影响

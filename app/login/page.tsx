@@ -1,7 +1,7 @@
 'use client'
 
 import { useRouter } from 'next/navigation'
-import { useState } from 'react'
+import { useState, useTransition } from 'react'
 import { Library, Loader2 } from 'lucide-react'
 import { createClient } from '@/lib/supabase/client'
 import { Button } from '@/components/ui/button'
@@ -35,6 +35,7 @@ function validatePassword(password: string): string | null {
 
 export default function LoginPage() {
   const router = useRouter()
+  const [isPending, startTransition] = useTransition()
   const [mode, setMode] = useState<'signin' | 'signup'>('signin')
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
@@ -92,8 +93,11 @@ export default function LoginPage() {
       return
     }
 
-    router.push('/')
-    router.refresh()
+    // 用 transition 包住导航：isPending 会持续到 Dashboard 服务端渲染完成，避免按钮提前变回原样
+    startTransition(() => {
+      router.push('/')
+      router.refresh()
+    })
   }
 
   return (
@@ -167,8 +171,10 @@ export default function LoginPage() {
                 <p className="text-xs text-emerald-600 dark:text-emerald-400">{success}</p>
               ) : null}
 
-              <Button type="submit" disabled={loading} className="w-full">
-                {loading ? <Loader2 className="animate-spin" data-icon="inline-start" /> : null}
+              <Button type="submit" disabled={loading || isPending} className="w-full">
+                {loading || isPending ? (
+                  <Loader2 className="animate-spin" data-icon="inline-start" />
+                ) : null}
                 {mode === 'signin' ? '登录' : '注册'}
               </Button>
             </form>

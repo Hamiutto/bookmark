@@ -1,3 +1,4 @@
+import { isIP } from "node:net";
 import { JSDOM } from "jsdom";
 import { Readability } from "@mozilla/readability";
 import { cleanExtractedMarkdown, createMarkdownTurndown } from "@/lib/markdown";
@@ -68,6 +69,60 @@ const REMOVE_SELECTORS = [
   ".social",
 ];
 
+/** 判断点分十进制 IPv4 是否落在非公网 / 保留网段（回环、内网、链路本地、CGNAT、组播与保留段） */
+function isNonPublicIPv4(ip: string): boolean {
+  const parts = ip.split(".");
+  if (parts.length !== 4) return false;
+  const octets = parts.map(Number);
+  if (octets.some((n) => !Number.isInteger(n) || n < 0 || n > 255)) return false;
+  const [a, b, c] = octets;
+  return (
+    a === 0 || // 0.0.0.0/8
+    a === 10 || // 10.0.0.0/8
+    (a === 100 && b >= 64 && b <= 127) || // 100.64.0.0/10（CGNAT）
+    a === 127 || // 127.0.0.0/8 回环
+    (a === 169 && b === 254) || // 169.254.0.0/16 链路本地（含云元数据）
+    (a === 172 && b >= 16 && b <= 31) || // 172.16.0.0/12 内网
+    (a === 192 && b === 168) || // 192.168.0.0/16 内网
+    (a === 192 && b === 0) || // 192.0.0.0/24、192.0.2.0/24
+    (a === 198 && (b === 18 || b === 19)) || // 198.18.0.0/15 基准测试
+    (a === 198 && b === 51 && c === 100) || // 198.51.100.0/24
+    (a === 203 && b === 0 && c === 113) || // 203.0.113.0/24
+    a >= 224 // 224.0.0.0/4 组播 + 240.0.0.0/4 保留
+  );
+}
+
+/** 判断 IPv6 是否非公网：回环、未指定、IPv4 映射、链路本地、站点本地、ULA、组播 */
+function isNonPublicIPv6(ip: string): boolean {
+  const lower = ip.toLowerCase();
+  if (lower === "::" || lower === "::1") return true;
+
+  // IPv4 映射地址（::ffff:0:0/96）：取出内嵌 IPv4 再判断
+  if (lower.startsWith("::ffff:")) {
+    const rest = lower.slice(7);
+    // URL 解析器会把内嵌 IPv4 规整成十六进制组（::ffff:7f00:1 → 127.0.0.1）
+    const groups = rest.split(":");
+    if (groups.length === 2) {
+      const hi = parseInt(groups[0], 16);
+      const lo = parseInt(groups[1], 16);
+      if (!Number.isNaN(hi) && !Number.isNaN(lo)) {
+        return isNonPublicIPv4(`${hi >> 8}.${hi & 0xff}.${lo >> 8}.${lo & 0xff}`);
+      }
+    }
+    // 兜底：仍以点分形式出现时直接按 IPv4 判断
+    if (rest.includes(".")) return isNonPublicIPv4(rest);
+    return false;
+  }
+
+  // 链路本地 fe80::/10 与站点本地 fec0::/10（首段 fe80–feff）
+  if (lower.startsWith("fe") && "89abcdef".includes(lower[2])) return true;
+  // 组播 ff00::/8
+  if (lower.startsWith("ff")) return true;
+  // 唯一本地地址 ULA fc00::/7
+  if (lower.startsWith("fc") || lower.startsWith("fd")) return true;
+  return false;
+}
+
 /** 校验 URL：仅 http/https，且拒绝内网/本机地址（防 SSRF） */
 export function isValidPublicUrl(raw: string): boolean {
   let url: URL;
@@ -77,17 +132,28 @@ export function isValidPublicUrl(raw: string): boolean {
     return false;
   }
   if (url.protocol !== "http:" && url.protocol !== "https:") return false;
-  const h = url.hostname.toLowerCase();
+
+  // IPv6 字面量带方括号（如 [::1]），去掉后再判断
+  let host = url.hostname.toLowerCase();
+  if (host.startsWith("[") && host.endsWith("]")) host = host.slice(1, -1);
+
+  // IANA 保留/特殊用途域名后缀，无需 DNS 即可拦截
   if (
-    h === "localhost" ||
-    h === "127.0.0.1" ||
-    h === "0.0.0.0" ||
-    h === "::1" ||
-    h.endsWith(".local") ||
-    h.endsWith(".internal")
+    host === "localhost" ||
+    host.endsWith(".localhost") ||
+    host.endsWith(".local") ||
+    host.endsWith(".localdomain") ||
+    host.endsWith(".internal") ||
+    host.endsWith(".home.arpa")
   ) {
     return false;
   }
+
+  const kind = isIP(host);
+  if (kind === 4) return !isNonPublicIPv4(host);
+  if (kind === 6) return !isNonPublicIPv6(host);
+
+  // 普通域名：不在此处做 DNS 反查（避免异步依赖与重绑定竞态），交给 fetch 解析
   return true;
 }
 
@@ -291,6 +357,11 @@ export async function extractContent(url: string): Promise<ExtractResult> {
   });
 
   if (!res.ok) throw new Error(`HTTP ${res.status}`);
+
+  // 重定向后的最终地址再校验一次：防公网 URL 被 302 到内网后仍被读取
+  if (!isValidPublicUrl(res.url)) {
+    throw new Error("重定向到非公网地址");
+  }
 
   const finalUrl = res.url;
   const contentType = (res.headers.get("content-type") ?? "").toLowerCase();
