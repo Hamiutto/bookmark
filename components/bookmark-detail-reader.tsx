@@ -377,10 +377,118 @@ export function BookmarkDetailReader({
     URL.revokeObjectURL(href)
   }
 
+  function renderReadingStatusCard() {
+    return (
+      <Card className="shadow-none">
+        <CardHeader>
+          <CardTitle className="text-sm">阅读状态</CardTitle>
+        </CardHeader>
+        <CardContent className="flex flex-col gap-4">
+          <div className="grid grid-cols-3 gap-1 rounded-lg bg-muted p-1">
+            {STATUSES.map((s) => (
+              <button
+                key={s.value}
+                type="button"
+                onClick={() => setReadStatus(s.value)}
+                className={cn(
+                  'rounded-md px-1 py-1.5 text-xs font-medium transition-colors',
+                  status === s.value
+                    ? 'bg-background text-foreground shadow-sm'
+                    : 'text-muted-foreground hover:text-foreground',
+                )}
+              >
+                {s.label}
+              </button>
+            ))}
+          </div>
+
+          <Progress value={progress}>
+            <ProgressLabel className="text-xs text-muted-foreground">
+              阅读进度
+            </ProgressLabel>
+            <ProgressValue />
+          </Progress>
+
+          <div className="flex items-center justify-between text-xs text-muted-foreground">
+            <span className="flex items-center gap-1.5">
+              <Clock className="size-3.5" />
+              约 {bookmark.readingMinutes} 分钟
+            </span>
+            <span className="font-mono tabular-nums">{readStatusLabel[status]}</span>
+          </div>
+        </CardContent>
+      </Card>
+    )
+  }
+
+  function renderNoteCard() {
+    return (
+      <Card className="shadow-none">
+        <CardHeader>
+          <CardTitle className="text-sm">我的笔记</CardTitle>
+          <CardDescription className="text-xs">记下为什么收藏它、何时想回来读。</CardDescription>
+        </CardHeader>
+        <CardContent className="flex flex-col gap-2">
+          <Textarea
+            value={note}
+            onChange={(e) => setNote(e.target.value)}
+            placeholder="例如：这篇讲的是 agent 编排的三种模式，下周汇报前重读…"
+            className="max-h-[34svh] min-h-32 resize-y overflow-y-auto text-sm xl:max-h-[30svh]"
+          />
+          <div className="flex justify-end">
+            <Button size="sm" variant="secondary" disabled={saving} onClick={saveNote}>
+              <Check data-icon="inline-start" />
+              保存笔记
+            </Button>
+          </div>
+        </CardContent>
+      </Card>
+    )
+  }
+
+  function renderRelatedCard() {
+    return (
+      <Card className="shadow-none">
+        <CardHeader>
+          <CardTitle className="text-sm">它与什么有关</CardTitle>
+          <CardDescription className="text-xs">
+            同一主题 / 标签 / 站点下的相关收藏。
+          </CardDescription>
+        </CardHeader>
+        <CardContent className="flex flex-col">
+          {related.length === 0 ? (
+            <p className="text-xs text-muted-foreground">
+              暂时没有相关收藏，积累同类内容后会显示关联。
+            </p>
+          ) : (
+            related.map((item) => (
+              <Link
+                key={item.bookmark.id}
+                href={`/bookmarks/${item.bookmark.id}`}
+                className="group flex items-start gap-2.5 border-b border-border py-2.5 last:border-0"
+              >
+                <SiteMark bookmark={item.bookmark} />
+                <div className="flex min-w-0 flex-col gap-1">
+                  <span className="line-clamp-2 text-[13px] leading-snug decoration-border underline-offset-4 group-hover:underline">
+                    {item.bookmark.title}
+                  </span>
+                  <span className="flex items-center gap-1 text-[11px] text-muted-foreground">
+                    <Link2 className="size-3" />
+                    {item.reason}
+                  </span>
+                </div>
+              </Link>
+            ))
+          )}
+        </CardContent>
+      </Card>
+    )
+  }
+
   return (
-    <div className="flex flex-col gap-6 lg:flex-row lg:items-start">
+    <div className="flex flex-col gap-8 xl:pr-[22rem]">
       {/* 正文区 */}
-      <div className="flex min-w-0 flex-1 flex-col gap-4">
+      <div className="flex min-w-0 flex-col gap-4">
         <div className="flex items-center gap-2">
           <Button variant="ghost" size="sm" nativeButton={false} render={<Link href="/bookmarks" />}>
             <ArrowLeft data-icon="inline-start" />
@@ -521,107 +629,15 @@ export function BookmarkDetailReader({
             </div>
           </TabsContent>
         </Tabs>
+
+        <div className="hidden pt-4 xl:block">{renderRelatedCard()}</div>
       </div>
 
       {/* 侧栏 */}
-      <aside className="flex w-full shrink-0 flex-col gap-4 lg:w-80">
-        <div className="flex flex-col gap-4 lg:sticky lg:top-20">
-          <Card className="shadow-none">
-            <CardHeader>
-              <CardTitle className="text-sm">阅读状态</CardTitle>
-            </CardHeader>
-            <CardContent className="flex flex-col gap-4">
-              <div className="grid grid-cols-3 gap-1 rounded-lg bg-muted p-1">
-                {STATUSES.map((s) => (
-                  <button
-                    key={s.value}
-                    type="button"
-                    onClick={() => setReadStatus(s.value)}
-                    className={cn(
-                      'rounded-md px-1 py-1.5 text-xs font-medium transition-colors',
-                      status === s.value
-                        ? 'bg-background text-foreground shadow-sm'
-                        : 'text-muted-foreground hover:text-foreground',
-                    )}
-                  >
-                    {s.label}
-                  </button>
-                ))}
-              </div>
-
-              <Progress value={progress}>
-                <ProgressLabel className="text-xs text-muted-foreground">
-                  阅读进度
-                </ProgressLabel>
-                <ProgressValue />
-              </Progress>
-
-              <div className="flex items-center justify-between text-xs text-muted-foreground">
-                <span className="flex items-center gap-1.5">
-                  <Clock className="size-3.5" />
-                  约 {bookmark.readingMinutes} 分钟
-                </span>
-                <span className="font-mono tabular-nums">{readStatusLabel[status]}</span>
-              </div>
-            </CardContent>
-          </Card>
-
-          <Card className="shadow-none">
-            <CardHeader>
-              <CardTitle className="text-sm">我的笔记</CardTitle>
-              <CardDescription className="text-xs">记下为什么收藏它、何时想回来读。</CardDescription>
-            </CardHeader>
-            <CardContent className="flex flex-col gap-2">
-              <Textarea
-                value={note}
-                onChange={(e) => setNote(e.target.value)}
-                placeholder="例如：这篇讲的是 agent 编排的三种模式，下周汇报前重读…"
-                className="max-h-[34svh] min-h-32 resize-y overflow-y-auto text-sm"
-              />
-              <div className="flex justify-end">
-                <Button size="sm" variant="secondary" disabled={saving} onClick={saveNote}>
-                  <Check data-icon="inline-start" />
-                  保存笔记
-                </Button>
-              </div>
-            </CardContent>
-          </Card>
-        </div>
-
-        <Card className="shadow-none">
-          <CardHeader>
-            <CardTitle className="text-sm">它与什么有关</CardTitle>
-            <CardDescription className="text-xs">
-              同一主题 / 标签 / 站点下的相关收藏。
-            </CardDescription>
-          </CardHeader>
-          <CardContent className="flex flex-col">
-            {related.length === 0 ? (
-              <p className="text-xs text-muted-foreground">
-                暂时没有相关收藏，积累同类内容后会显示关联。
-              </p>
-            ) : (
-              related.map((item) => (
-                <Link
-                  key={item.bookmark.id}
-                  href={`/bookmarks/${item.bookmark.id}`}
-                  className="group flex items-start gap-2.5 border-b border-border py-2.5 last:border-0"
-                >
-                  <SiteMark bookmark={item.bookmark} />
-                  <div className="flex min-w-0 flex-col gap-1">
-                    <span className="line-clamp-2 text-[13px] leading-snug decoration-border underline-offset-4 group-hover:underline">
-                      {item.bookmark.title}
-                    </span>
-                    <span className="flex items-center gap-1 text-[11px] text-muted-foreground">
-                      <Link2 className="size-3" />
-                      {item.reason}
-                    </span>
-                  </div>
-                </Link>
-              ))
-            )}
-          </CardContent>
-        </Card>
+      <aside className="flex w-full flex-col gap-4 xl:fixed xl:top-20 xl:right-8 xl:z-20 xl:w-80">
+        {renderReadingStatusCard()}
+        {renderNoteCard()}
+        <div className="xl:hidden">{renderRelatedCard()}</div>
       </aside>
     </div>
   )
