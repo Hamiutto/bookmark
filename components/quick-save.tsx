@@ -1,8 +1,8 @@
 'use client'
 
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import { useRouter } from 'next/navigation'
-import { Link2, Loader2, Plus } from 'lucide-react'
+import { Link2, Loader2, Plus, X } from 'lucide-react'
 import { toast } from 'sonner'
 import { deleteBookmark, saveBookmark } from '@/lib/api'
 import {
@@ -15,6 +15,7 @@ import { Kbd } from '@/components/ui/kbd'
 
 export function QuickSave() {
   const router = useRouter()
+  const inputRef = useRef<HTMLInputElement>(null)
   const [value, setValue] = useState('')
   const [busy, setBusy] = useState(false)
 
@@ -61,6 +62,11 @@ export function QuickSave() {
     }
   }
 
+  function clearValue() {
+    setValue('')
+    inputRef.current?.focus()
+  }
+
   return (
     <div className="flex w-full flex-col gap-2">
       <InputGroup className="h-10 bg-card">
@@ -68,6 +74,7 @@ export function QuickSave() {
           <Link2 className="text-muted-foreground" />
         </InputGroupAddon>
         <InputGroupInput
+          ref={inputRef}
           value={value}
           onChange={(event) => setValue(event.target.value)}
           onKeyDown={(event) => {
@@ -84,6 +91,18 @@ export function QuickSave() {
           className="text-sm"
         />
         <InputGroupAddon align="inline-end" className="gap-1.5">
+          {value ? (
+            <InputGroupButton
+              type="button"
+              size="icon-xs"
+              variant="ghost"
+              onClick={clearValue}
+              aria-label="清空网址"
+              disabled={busy}
+            >
+              <X className="size-3.5" />
+            </InputGroupButton>
+          ) : null}
           <Kbd className="hidden sm:inline-flex">⌘</Kbd>
           <Kbd className="hidden sm:inline-flex">V</Kbd>
           <InputGroupButton

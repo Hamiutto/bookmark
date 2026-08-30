@@ -1,11 +1,18 @@
 'use client'
 
 import Link from 'next/link'
+import { useEffect, useRef, useState } from 'react'
 import { usePathname, useRouter } from 'next/navigation'
-import { Bookmark, BookOpen, Hash, LayoutGrid, LogOut, Search } from 'lucide-react'
+import { Bookmark, BookOpen, Hash, LayoutGrid, LogOut, Search, X } from 'lucide-react'
 import { createClient } from '@/lib/supabase/client'
 import { Avatar, AvatarFallback } from '@/components/ui/avatar'
 import { Kbd } from '@/components/ui/kbd'
+import {
+  InputGroup,
+  InputGroupAddon,
+  InputGroupButton,
+  InputGroupInput,
+} from '@/components/ui/input-group'
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -32,6 +39,19 @@ function initials(email?: string) {
 export function AppTopbar({ user }: { user: User }) {
   const pathname = usePathname()
   const router = useRouter()
+  const searchRef = useRef<HTMLInputElement>(null)
+  const [query, setQuery] = useState('')
+
+  useEffect(() => {
+    function focusSearch(event: KeyboardEvent) {
+      if (event.key.toLowerCase() !== 'k' || (!event.metaKey && !event.ctrlKey)) return
+      event.preventDefault()
+      searchRef.current?.focus()
+    }
+
+    window.addEventListener('keydown', focusSearch)
+    return () => window.removeEventListener('keydown', focusSearch)
+  }, [])
 
   async function signOut() {
     const supabase = createClient()
@@ -40,17 +60,60 @@ export function AppTopbar({ user }: { user: User }) {
     router.refresh()
   }
 
+  function submitSearch(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    const trimmed = query.trim()
+    if (!trimmed) return
+    router.push(`/bookmarks?q=${encodeURIComponent(trimmed)}`)
+  }
+
+  function clearSearch() {
+    setQuery('')
+    searchRef.current?.focus()
+  }
+
   return (
     <header className="sticky top-0 z-30 flex flex-col border-b border-border bg-background/85 backdrop-blur-md">
       <div className="flex h-14 items-center gap-3 px-4 lg:px-8">
-        <Link
-          href="/bookmarks"
-          className="flex h-8 flex-1 items-center gap-2 rounded-lg border border-input bg-card px-2.5 text-left text-sm text-muted-foreground transition-colors hover:border-ring/40 hover:text-foreground md:max-w-sm"
-        >
-          <Search className="size-3.5 shrink-0" />
-          <span className="flex-1 truncate">搜索标题、摘要与标签…</span>
-          <Kbd className="hidden md:inline-flex">⌘K</Kbd>
-        </Link>
+        <form onSubmit={submitSearch} className="flex-1 md:max-w-sm">
+          <InputGroup className="h-8 bg-card">
+            <InputGroupAddon>
+              <Search className="text-muted-foreground" />
+            </InputGroupAddon>
+            <InputGroupInput
+              ref={searchRef}
+              value={query}
+              onChange={(event) => setQuery(event.target.value)}
+              placeholder="搜索标题、摘要与标签…"
+              aria-label="搜索收藏"
+              className="text-sm"
+            />
+            <InputGroupAddon align="inline-end" className="gap-1">
+              {query ? (
+                <InputGroupButton
+                  type="button"
+                  size="icon-xs"
+                  variant="ghost"
+                  aria-label="清空搜索"
+                  onClick={clearSearch}
+                >
+                  <X className="size-3.5" />
+                </InputGroupButton>
+              ) : (
+                <Kbd className="hidden md:inline-flex">⌘K</Kbd>
+              )}
+              <InputGroupButton
+                type="submit"
+                size="icon-xs"
+                variant="ghost"
+                aria-label="搜索"
+                disabled={!query.trim()}
+              >
+                <Search className="size-3.5" />
+              </InputGroupButton>
+            </InputGroupAddon>
+          </InputGroup>
+        </form>
 
         <div className="flex-1" />
 

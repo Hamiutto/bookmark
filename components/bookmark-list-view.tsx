@@ -13,7 +13,12 @@ import {
   EmptyMedia,
   EmptyTitle,
 } from '@/components/ui/empty'
-import { InputGroup, InputGroupAddon, InputGroupInput } from '@/components/ui/input-group'
+import {
+  InputGroup,
+  InputGroupAddon,
+  InputGroupButton,
+  InputGroupInput,
+} from '@/components/ui/input-group'
 import { deleteBookmark } from '@/lib/api'
 import { toneClass } from '@/lib/format'
 import type { UiBookmark, UiTopic } from '@/lib/ui-types'
@@ -124,18 +129,23 @@ export function BookmarkListView({
               placeholder="搜索标题、摘要、站点…"
               aria-label="搜索收藏"
             />
-            {draft ? (
-              <InputGroupAddon align="inline-end">
-                <button
+            <InputGroupAddon align="inline-end" className="gap-1.5">
+              {draft ? (
+                <InputGroupButton
                   type="button"
+                  size="icon-xs"
+                  variant="ghost"
                   onClick={clearSearch}
                   aria-label="清空搜索"
-                  className="rounded p-0.5 text-muted-foreground transition-colors hover:text-foreground"
                 >
                   <X className="size-3.5" />
-                </button>
+                </InputGroupButton>
+              ) : null}
+              <InputGroupButton type="button" variant="default" onClick={submitSearch}>
+                <Search data-icon="inline-start" />
+                搜索
+              </InputGroupButton>
               </InputGroupAddon>
-            ) : null}
           </InputGroup>
 
           <div className="flex shrink-0 items-center gap-1 rounded-lg border border-border p-0.5">

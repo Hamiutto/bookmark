@@ -17,7 +17,7 @@ import { Field, FieldDescription, FieldGroup, FieldLabel } from '@/components/ui
 import { Input } from '@/components/ui/input'
 
 function translateError(message: string) {
-  if (/invalid login credentials/i.test(message)) return '邮箱或密码错误'
+  if (/invalid login credentials/i.test(message)) return '邮箱或密码错误；如果还没有账号，请先注册'
   if (/already registered/i.test(message)) return '该邮箱已注册，请直接登录'
   if (/email not confirmed/i.test(message)) return '邮箱尚未确认，请先查收确认邮件'
   return message
