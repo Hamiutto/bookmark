@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { getCurrentUser } from "@/lib/auth";
 import { createClient } from "@/lib/supabase/server";
 import { flattenTags, getRelated, syncTags } from "@/lib/bookmarks";
-import { mdToPlainText } from "@/lib/markdown";
+import { cleanExtractedMarkdown, mdToPlainText } from "@/lib/markdown";
 
 export const runtime = "nodejs";
 
@@ -90,7 +90,9 @@ export async function PATCH(req: NextRequest, ctx: Ctx) {
     patch.source_status = "manual";
   }
   if (typeof patch.content_md === "string") {
-    patch.plain_text = mdToPlainText(patch.content_md);
+    const contentMd = cleanExtractedMarkdown(patch.content_md);
+    patch.content_md = contentMd;
+    patch.plain_text = mdToPlainText(contentMd);
   }
 
   const { data: updated, error } = await supabase

@@ -35,6 +35,7 @@ import { Separator } from '@/components/ui/separator'
 import { Tabs, TabsList, TabsTrigger, TabsContent } from '@/components/ui/tabs'
 import { Textarea } from '@/components/ui/textarea'
 import { absoluteDate, readStatusLabel, toneClass, toneForTopic } from '@/lib/format'
+import { compactMarkdownReferences } from '@/lib/markdown'
 import type { ReadStatus, RelatedItem, UiBookmark } from '@/lib/ui-types'
 import { cn } from '@/lib/utils'
 
@@ -48,16 +49,157 @@ function escapeHtml(s: string) {
     .replace(/"/g, '&quot;')
 }
 
-function renderInline(md: string): string {
+function escapeAttribute(s: string) {
+  return escapeHtml(s).replace(/'/g, '&#39;')
+}
+
+function parseMarkdownDestination(raw: string): string {
+  const value = raw.trim().replace(/&amp;/g, '&')
+  if (!value) return ''
+  if (value.startsWith('<')) {
+    const end = value.indexOf('>')
+    if (end > 0) return value.slice(1, end)
+  }
+
+  let splitAt = -1
+  for (let i = 0; i < value.length; i += 1) {
+    if (/\s/.test(value[i]) && value[i - 1] !== '\\') {
+      splitAt = i
+      break
+    }
+  }
+
+  const url = splitAt === -1 ? value : value.slice(0, splitAt)
+  return url.replace(/\\([\\()[\]<>])/g, '$1')
+}
+
+function safeHref(raw: string | null | undefined): string | null {
+  if (!raw) return null
+  const url = parseMarkdownDestination(raw)
+  return /^(https?:\/\/|mailto:|#|\/)/i.test(url) ? url : null
+}
+
+function safeImageSrc(raw: string | null | undefined): string | null {
+  if (!raw) return null
+  const url = parseMarkdownDestination(raw)
+  if (/^data:image\//i.test(url)) return null
+  return /^(https?:\/\/|\/)/i.test(url) ? url : null
+}
+
+function parseReferenceDefinitions(content: string): {
+  body: string
+  references: Map<string, string>
+} {
+  const references = new Map<string, string>()
+  const body: string[] = []
+
+  content.split(/\r?\n/).forEach((line) => {
+    const match = line.match(/^\[([^\]]+)]:\s+(.+)$/)
+    if (match) {
+      references.set(match[1].toLowerCase(), match[2].trim())
+      return
+    }
+    body.push(line)
+  })
+
+  return { body: body.join('\n'), references }
+}
+
+function refUrl(references: Map<string, string>, id: string): string | null {
+  return references.get(id.toLowerCase()) ?? null
+}
+
+function renderInline(md: string, references: Map<string, string>): string {
   let html = escapeHtml(md)
   html = html.replace(/`([^`]+)`/g, '<code>$1</code>')
-  html = html.replace(/\[([^\]]+)\]\(([^)]+)\)/g, (_m, text, url) => {
-    const safe = /^(https?:\/\/|mailto:|#|\/)/i.test(url) ? url : '#'
-    return `<a href="${safe}" target="_blank" rel="noopener noreferrer">${text}</a>`
+  html = html.replace(/!\[([^\]\n]*)]\[([^\]\n]+)]/g, (_m, alt, id) => {
+    const safe = safeImageSrc(refUrl(references, id))
+    if (!safe) return ''
+    return `<img src="${escapeAttribute(safe)}" alt="${escapeAttribute(alt)}" loading="lazy" class="my-3 max-h-[420px] w-full rounded-lg border border-border bg-muted/20 object-contain" />`
+  })
+  html = html.replace(/!\[([^\]\n]*)]\(((?:\\.|[^)])*)\)/g, (_m, alt, url) => {
+    const safe = safeImageSrc(url)
+    if (!safe) return ''
+    return `<img src="${escapeAttribute(safe)}" alt="${escapeAttribute(alt)}" loading="lazy" class="my-3 max-h-[420px] w-full rounded-lg border border-border bg-muted/20 object-contain" />`
+  })
+  html = html.replace(/\[([^\]]+)]\[([^\]\n]+)]/g, (_m, text, id) => {
+    const safe = safeHref(refUrl(references, id))
+    if (!safe) return text
+    return `<a href="${escapeAttribute(safe)}" target="_blank" rel="noopener noreferrer">${text}</a>`
+  })
+  html = html.replace(/\[([^\]]+)]\(((?:\\.|[^)])*)\)/g, (_m, text, url) => {
+    const safe = safeHref(url)
+    if (!safe) return text
+    return `<a href="${escapeAttribute(safe)}" target="_blank" rel="noopener noreferrer">${text}</a>`
   })
   html = html.replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>')
   html = html.replace(/(^|[^*])\*([^*]+)\*/g, '$1<em>$2</em>')
   return html
+}
+
+type ImageToken = {
+  alt: string
+  src: string
+}
+
+function parseStandaloneImages(block: string, references: Map<string, string>): ImageToken[] {
+  const source = block
+    .replace(/\[!\[([^\]\n]*)]\(((?:\\.|[^)])*)\)]\(((?:\\.|[^)])*)\)/g, '![$1]($2)')
+    .replace(/\[!\[([^\]\n]*)]\[([^\]\n]+)]\]\[([^\]\n]+)]/g, '![$1][$2]')
+
+  const images: ImageToken[] = []
+  const rest = source.replace(
+    /!\[([^\]\n]*)]\(((?:\\.|[^)])*)\)|!\[([^\]\n]*)]\[([^\]\n]+)]/g,
+    (_match, inlineAlt: string | undefined, inlineUrl: string | undefined, refAlt: string | undefined, refId: string | undefined) => {
+      const src = inlineUrl
+        ? safeImageSrc(inlineUrl)
+        : refId
+          ? safeImageSrc(refUrl(references, refId))
+          : null
+      if (src) {
+        images.push({ alt: inlineAlt ?? refAlt ?? '', src })
+      }
+      return ''
+    },
+  )
+
+  if (!images.length) return []
+  return rest.replace(/[\s|,，;；]/g, '') ? [] : images
+}
+
+function splitMarkdownBlocks(content: string): string[] {
+  const blocks: string[] = []
+  const current: string[] = []
+  let fence: string | null = null
+
+  function flush() {
+    const block = current.join('\n').trim()
+    if (block) blocks.push(block)
+    current.length = 0
+  }
+
+  content.replace(/\r\n/g, '\n').split('\n').forEach((line) => {
+    const fenceMatch = line.match(/^(```|~~~)/)
+    if (fenceMatch) {
+      if (fence === fenceMatch[1]) {
+        fence = null
+      } else if (!fence) {
+        fence = fenceMatch[1]
+      }
+      current.push(line)
+      return
+    }
+
+    if (!fence && !line.trim()) {
+      flush()
+      return
+    }
+
+    current.push(line)
+  })
+
+  flush()
+  return blocks
 }
 
 function MarkdownContent({ content }: { content: string }) {
@@ -69,12 +211,9 @@ function MarkdownContent({ content }: { content: string }) {
     )
   }
 
-  // 按空行切块，code fence 整体保留
-  const blocks = content
-    .replace(/\r\n/g, '\n')
-    .split(/\n{2,}/)
-    .map((b) => b.trim())
-    .filter(Boolean)
+  const { body, references } = parseReferenceDefinitions(content)
+
+  const blocks = splitMarkdownBlocks(body)
 
   return (
     <div className="flex min-w-0 max-w-full flex-col gap-4 [overflow-wrap:anywhere]">
@@ -90,21 +229,25 @@ function MarkdownContent({ content }: { content: string }) {
             </pre>
           )
         }
-        const image = block.match(/^!\[([^\]]*)]\(([^)]+)\)$/)
-        if (image) {
-          const [, alt, src] = image
-          const safeSrc = /^(https?:\/\/|\/)/i.test(src) ? src : null
-          if (!safeSrc || /^data:image\//i.test(src)) return null
+        const images = parseStandaloneImages(block, references)
+        if (images.length) {
           return (
-            <figure key={i} className="my-4 overflow-hidden rounded-lg border border-border bg-muted/20">
-              {/* eslint-disable-next-line @next/next/no-img-element -- Markdown images can come from arbitrary remote hosts. */}
-              <img
-                src={safeSrc}
-                alt={alt || ''}
-                loading="lazy"
-                className="max-h-[520px] w-full object-contain"
-              />
-            </figure>
+            <div
+              key={i}
+              className={cn('my-4 grid gap-3', images.length > 1 && 'sm:grid-cols-2')}
+            >
+              {images.map((image, j) => (
+                <figure key={`${image.src}-${j}`} className="overflow-hidden rounded-lg border border-border bg-muted/20">
+                  {/* eslint-disable-next-line @next/next/no-img-element -- Markdown images can come from arbitrary remote hosts. */}
+                  <img
+                    src={image.src}
+                    alt={image.alt}
+                    loading="lazy"
+                    className="max-h-[520px] w-full object-contain"
+                  />
+                </figure>
+              ))}
+            </div>
           )
         }
         if (/^\|.+\|\n\|[-:\s|]+\|/.test(block)) {
@@ -120,7 +263,7 @@ function MarkdownContent({ content }: { content: string }) {
                   <tr>
                     {headers.map((header, j) => (
                       <th key={j} className="border-b border-border px-3 py-2 text-left font-medium">
-                        {header}
+                        <span dangerouslySetInnerHTML={{ __html: renderInline(header, references) }} />
                       </th>
                     ))}
                   </tr>
@@ -130,7 +273,7 @@ function MarkdownContent({ content }: { content: string }) {
                     <tr key={j} className="border-b border-border last:border-0">
                       {row.map((cell, k) => (
                         <td key={k} className="px-3 py-2 text-muted-foreground">
-                          {cell}
+                          <span dangerouslySetInnerHTML={{ __html: renderInline(cell, references) }} />
                         </td>
                       ))}
                     </tr>
@@ -151,9 +294,11 @@ function MarkdownContent({ content }: { content: string }) {
                 ? 'text-lg font-semibold tracking-tight'
                 : 'text-base font-semibold'
           return (
-            <Tag key={i} className={cls}>
-              {text}
-            </Tag>
+            <Tag
+              key={i}
+              className={cls}
+              dangerouslySetInnerHTML={{ __html: renderInline(text, references) }}
+            />
           )
         }
         if (block.startsWith('>')) {
@@ -161,12 +306,16 @@ function MarkdownContent({ content }: { content: string }) {
             <blockquote
               key={i}
               className="border-l-2 border-border pl-3 text-sm text-muted-foreground"
-            >
-              {block
-                .split('\n')
-                .map((l) => l.replace(/^>\s?/, ''))
-                .join(' ')}
-            </blockquote>
+              dangerouslySetInnerHTML={{
+                __html: renderInline(
+                  block
+                    .split('\n')
+                    .map((l) => l.replace(/^>\s?/, ''))
+                    .join(' '),
+                  references,
+                ),
+              }}
+            />
           )
         }
         if (/^[-*]\s/.test(block)) {
@@ -178,7 +327,7 @@ function MarkdownContent({ content }: { content: string }) {
                 .map((item, j) => (
                   <li key={j} className="flex min-w-0 gap-2 text-sm leading-relaxed [overflow-wrap:anywhere]">
                     <span className="mt-2 size-1 shrink-0 rounded-full bg-foreground/40" />
-                    <span className="min-w-0" dangerouslySetInnerHTML={{ __html: renderInline(item) }} />
+                    <span className="min-w-0" dangerouslySetInnerHTML={{ __html: renderInline(item, references) }} />
                   </li>
                 ))}
             </ul>
@@ -191,7 +340,7 @@ function MarkdownContent({ content }: { content: string }) {
                 <li key={j} className="list-decimal text-sm leading-relaxed [overflow-wrap:anywhere]">
                   <span
                     className="min-w-0"
-                    dangerouslySetInnerHTML={{ __html: renderInline(item.replace(/^\d+\.\s/, '')) }}
+                    dangerouslySetInnerHTML={{ __html: renderInline(item.replace(/^\d+\.\s/, ''), references) }}
                   />
                 </li>
               ))}
@@ -202,7 +351,7 @@ function MarkdownContent({ content }: { content: string }) {
           <p
             key={i}
             className="text-[15px] leading-[1.8] [overflow-wrap:anywhere]"
-            dangerouslySetInnerHTML={{ __html: renderInline(block.replace(/\n/g, ' ')) }}
+            dangerouslySetInnerHTML={{ __html: renderInline(block.replace(/\n/g, ' '), references) }}
           />
         )
       })}
@@ -290,6 +439,7 @@ export function BookmarkDetailReader({
   const [deleting, setDeleting] = useState(false)
 
   const tone = bookmark.topic ? toneForTopic(bookmark.topic) : null
+  const sourceMarkdown = compactMarkdownReferences(bookmark.content)
 
   useEffect(() => {
     const key = `bookmark-opened:${bookmark.id}`
@@ -355,7 +505,7 @@ export function BookmarkDetailReader({
   async function copyMarkdown() {
     if (!bookmark.content.trim()) return
     try {
-      await navigator.clipboard.writeText(bookmark.content)
+      await navigator.clipboard.writeText(sourceMarkdown)
       toast.success('Markdown 已复制')
     } catch (e) {
       toast.error('复制失败', {
@@ -366,7 +516,7 @@ export function BookmarkDetailReader({
 
   function downloadMarkdown() {
     if (!bookmark.content.trim()) return
-    const blob = new Blob([bookmark.content], { type: 'text/markdown;charset=utf-8' })
+    const blob = new Blob([sourceMarkdown], { type: 'text/markdown;charset=utf-8' })
     const href = URL.createObjectURL(blob)
     const a = document.createElement('a')
     a.href = href
@@ -624,7 +774,7 @@ export function BookmarkDetailReader({
                 </div>
               </div>
               <pre className="max-w-full overflow-x-auto rounded-lg border border-border bg-muted/40 p-4 font-mono text-xs leading-relaxed whitespace-pre-wrap [overflow-wrap:anywhere]">
-                {bookmark.content || '（无原文）'}
+                {sourceMarkdown || '（无原文）'}
               </pre>
             </div>
           </TabsContent>

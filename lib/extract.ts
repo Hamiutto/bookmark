@@ -1,7 +1,6 @@
 import { JSDOM } from "jsdom";
 import { Readability } from "@mozilla/readability";
-import TurndownService from "turndown";
-import { cleanExtractedMarkdown } from "@/lib/markdown";
+import { cleanExtractedMarkdown, createMarkdownTurndown } from "@/lib/markdown";
 import { cleanExtractedTitle } from "@/lib/title";
 
 export interface ExtractResult {
@@ -113,16 +112,6 @@ function parsePublishedAt(doc: Document): string | null {
     }
   }
   return null;
-}
-
-function createTurndown(): TurndownService {
-  const turndown = new TurndownService({
-    headingStyle: "atx",
-    codeBlockStyle: "fenced",
-    bulletListMarker: "-",
-  });
-  turndown.remove(["script", "style", "noscript"]);
-  return turndown;
 }
 
 function normalizeSpace(text: string): string {
@@ -264,7 +253,7 @@ function extractFallback(
   if (!best) return null;
 
   const plainText = normalizeSpace(best.element.textContent ?? "");
-  const contentMd = cleanExtractedMarkdown(createTurndown().turndown(best.element.innerHTML));
+  const contentMd = cleanExtractedMarkdown(createMarkdownTurndown().turndown(best.element.innerHTML));
   if (!contentMd || plainText.length < 80) return null;
 
   return {
@@ -341,7 +330,7 @@ export async function extractContent(url: string): Promise<ExtractResult> {
   const article = reader.parse();
 
   if (article?.content) {
-    const turndown = createTurndown();
+    const turndown = createMarkdownTurndown();
     contentMd = cleanExtractedMarkdown(turndown.turndown(article.content));
     plainText = article.textContent ?? null;
     excerpt = article.excerpt ?? description ?? null;
