@@ -623,6 +623,29 @@
 
 ---
 
+## I27 · 多图文章与技术文档 Markdown 链接视觉噪声
+
+| 字段 | 内容 |
+|---|---|
+| 状态 | 已修复 |
+| 类型 | 功能缺陷 / 体验优化 |
+| 反馈日期 | 2026-08-30 |
+| 涉及文件 | [lib/markdown.ts](../lib/markdown.ts)、[lib/extract.ts](../lib/extract.ts)、[components/bookmark-detail-reader.tsx](../components/bookmark-detail-reader.tsx)、[app/api/bookmarks/[id]/route.ts](../app/api/bookmarks/%5Bid%5D/route.ts)、[docs/DECISIONS.md](../docs/DECISIONS.md)、[docs/DESIGN.md](../docs/DESIGN.md)、[docs/ISSUES.md](../docs/ISSUES.md) |
+
+**反馈问题**：用户用两类网站做真实测试：一类是包含多图内容的文章，单张图片在阅读页能正常显示，但网页原本同一行多张图时，阅读页会露出图片链接；Markdown 源文档里所有图片均显示为内联链接，视觉噪声大。另一类是 MDN JavaScript Guide 这种长技术文档，标题、列表、代码等整体正常，阅读页里的正文链接可点击跳转是好功能，但 Markdown 源文档里大量内联链接使文本不够好看。
+
+**问题原因**：此前 Turndown 使用默认内联链接/图片输出，长 CDN 图片地址和 MDN 术语链接会直接混在正文里；项目自写的轻量 Markdown 阅读器只识别“单独一整块的内联图片”，无法解析引用式图片，也无法把同一块里的连续图片当作图片组展示。按空行切块还可能把含空行的 fenced code block 拆开，对长技术文档不够稳。
+
+**修改方案**：
+1. `lib/markdown.ts` 新增统一规范化：抓取、HTML 智能粘贴、编辑保存都将内联链接转为 `[文本][ref-n]`，将远程图片转为 `![说明][img-n]`，引用定义集中放在文末；继续清理 `data:image` 噪声。
+2. `lib/extract.ts` 改用统一 `createMarkdownTurndown()`，保证抓取链路与粘贴链路的 Markdown 风格一致。
+3. `components/bookmark-detail-reader.tsx` 增强阅读器：解析引用定义，引用式链接继续可点击；引用式图片与内联图片都能渲染；连续独立图片渲染为图片组；fenced code block 内部空行不再拆块。
+4. 原文页签、复制、下载统一输出降噪后的 Markdown，旧数据即使仍存内联链接，也会在导出时被整理。
+
+**修复说明**：已实现。阅读视图保留 MDN 等技术文档的跳转能力，多图文章不再把图片 URL 当正文显示；Markdown 源文档更适合复制到 Obsidian、Notion、GitHub 或后续 AI 处理。已通过 `npm run lint`、`npx tsc --noEmit`、`npm run build`。当前需要用户用少数派多图文章和 MDN JavaScript Guide 在线上环境复测阅读/Markdown 双视图。
+
+---
+
 ## 已解决（历史）
 
 ### H1 · `.npmrc` 国内镜像导致 Vercel 构建受影响

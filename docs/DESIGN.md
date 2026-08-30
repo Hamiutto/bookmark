@@ -51,7 +51,7 @@ Supabase Postgres（RLS 按用户隔离）
 | 数据访问 | `@supabase/supabase-js`（服务端 + `@supabase/ssr`） | 配合 RLS 自动隔离，无需 Prisma |
 | 网页抓取 | 服务端 `fetch`（Node 原生） | 设置浏览器 UA 头 + 超时 + 重定向 |
 | 正文提取 | `jsdom@24.1.3` + `@mozilla/readability` + DOM fallback | Readability 为主；当结果过短时，从 `article` / `main` / `.main-page-content` 等常见正文容器中打分选取；标题单独从 meta / JSON-LD / h1 / title 提取；锁定 jsdom 24 避开 jsdom 30 在 Vercel Function 中的 ESM/CJS 加载冲突 |
-| HTML→MD | `turndown` | 事实标准 |
+| HTML→MD | `turndown` + `lib/markdown.ts` 统一规范化 | Turndown 负责 HTML 转 Markdown；项目层将链接和图片统一降噪为引用式 Markdown，避免正文里塞入超长 URL |
 | 清洗 | `sanitize-html` | 清洗粘贴进来的 HTML，白名单过滤 |
 | LLM 摘要/标签 | DeepSeek API（OpenAI 兼容，可替换） | 生成摘要 + 建议标签；增强层，失败不阻塞 |
 | 部署 | Vercel | 免费 HTTPS 地址，push 即部署 |
@@ -172,7 +172,7 @@ POST /api/bookmarks { url }
   4. jsdom 解析 HTML
   5. Readability 提取正文 HTML；若结果疑似过短，再从常见 DOM 正文容器中选候选
   6. 元数据：标题（og:title / twitter:title / JSON-LD headline/name / h1 / title，过滤验证页标题）+ meta description / og:image / author / published / canonical
-  7. turndown(正文 HTML) → contentMd
+  7. turndown(正文 HTML) → contentMd，并经 `cleanExtractedMarkdown()` 统一清理 `data:image`、图片外链包装、内联长链接，输出引用式链接/图片
   8. 质量评分 → sourceStatus + missingFields；命中反爬/安全检测/广告强信号时丢弃脏正文并跳过 AI；正文偏短时标记 partial；标题不随正文失败一起丢弃
   9. （增强层）LLM 生成摘要 aiSummary + 建议标签 suggestedTags + 主题 topic；失败/未配 key 则置空，不中断
   10. 落库（带 user_id）→ 返回
@@ -192,7 +192,7 @@ POST /api/bookmarks { url }
 | 链接密度 | 过高（疑似导航页/搜索页）→ failed |
 | 验证码/拦截/广告页 | 命中验证码、登录、403、机器人校验、安全检测、已知广告页关键词或常见安全挑战上下文 → failed |
 | 脚本/配置脏内容 | 脚本行比例过高、长 token 密集、JSON/配置型正文且缺少可读段落 → failed |
-| 内联图片噪声 | Markdown 中的 `data:image` 内联图片清理掉，避免保存巨大 base64 垃圾 |
+| 图片与链接噪声 | Markdown 中的 `data:image` 内联图片清理掉；远程图片与普通链接统一改为引用式，避免长 URL 污染正文 |
 | Readability | 返回空 → failed |
 
 > **标题兜底（D28/D30）**：标题质量与正文质量分离。正文 failed/blocked 时仍尽量保存可信标题；若页面标题命中 `Access Denied` / `Just a moment` / `安全检测` / `验证` 等拦截页特征，或命中机器之心数据服务广告、火山引擎安全验证等站点级坏标题规则，则丢弃该标题。完全拿不到可信标题时，创建接口和 UI 映射统一显示 `站点名/域名 · slug`，slug 过短或不可读时显示 `站点名/域名 · 标题待补充`，避免列表中出现完整 URL 或错误广告标题。
@@ -251,13 +251,15 @@ function onPaste(e) {
 
 > **现状（2026-08-29）**：编辑页正文框已支持智能粘贴。若剪贴板包含 `text/html`，客户端会清洗后转 Markdown 插入光标位置；纯文本粘贴保持默认行为。
 
+> **现状（2026-08-30）**：抓取、HTML 智能粘贴、编辑保存共用 `lib/markdown.ts` 的 Markdown 规范化策略。普通链接输出为 `[文本][ref-n]`，远程图片输出为 `![说明][img-n]`，链接定义集中放在文末；`data:image` 继续清理。这样 Markdown 源文档可读性更好，同时阅读视图仍能解析引用定义并保留可点击跳转。
+
 ## 8. 前端界面设计
 
 - **登录页**：邮箱注册 / 登录（无需验证），登录失败使用安全友好的通用提示，不暴露邮箱是否已注册。
 - **Dashboard 首页**：日期线 + 动态收藏摘要（本周新增 / 待读 / 主题沉淀）+ QuickSave + 统计卡（总数 / 本周新增 / 主题分布）+「冷宫收藏」横向滚动（超过 N 天未打开）+ 相关收藏。
 - **搜索**：顶栏搜索框是真实搜索入口，只在输入非空关键词后跳转到收藏页结果，不兼任“浏览全部收藏”；支持回车/搜索按钮提交、`⌘K` / `Ctrl+K` 聚焦、有内容时清空。收藏页搜索保留回车提交，并提供明确搜索按钮与清空按钮。
 - **列表页**：搜索框 + 标签筛选条 + 收藏卡片/行（标题、站点名、摘要、标签、时间、提取状态），支持网格/列表切换与外部直接删除。空态 / 加载态 / 错误提示齐全；全空时引导回阅览页 QuickSave，不再展示手动添加入口。
-- **详情页**（或抽屉）：Markdown 预览 + 「原文」切换 + 原文 Markdown 复制/下载 + 「编辑」按钮 + 「相关收藏」区块（同主题/同标签/同域名，附一句关联原因）；`partial`/`failed` 状态显示补全提示与操作入口。桌面端中间内容按普通网页自然滚动；「阅读状态 + 我的笔记」作为右侧 fixed 高频面板常驻在当前视口，保证读到文章任意位置都能随手记笔记；正文区预留右侧空间避免遮挡；「它与什么有关」移到正文底部，作为读完后的低频探索模块；笔记框设置自身最大高度与内部滚动，避免长笔记挤出保存按钮。
+- **详情页**（或抽屉）：Markdown 预览 + 「原文」切换 + 原文 Markdown 复制/下载 + 「编辑」按钮 + 「相关收藏」区块（同主题/同标签/同域名，附一句关联原因）；`partial`/`failed` 状态显示补全提示与操作入口。阅读视图解析引用式链接/图片，保留 MDN 等技术文档的正文跳转能力；连续多张独立图片渲染为图片组，不把图片 URL 暴露为正文文本；含空行的 fenced code block 整体保留。桌面端中间内容按普通网页自然滚动；「阅读状态 + 我的笔记」作为右侧 fixed 高频面板常驻在当前视口，保证读到文章任意位置都能随手记笔记；正文区预留右侧空间避免遮挡；「它与什么有关」移到正文底部，作为读完后的低频探索模块；笔记框设置自身最大高度与内部滚动，避免长笔记挤出保存按钮。
 - **收藏/编辑表单**：URL 输入（新建时）→ 抓取中 loading → 三态编辑器（complete 预览可改 / partial 预填充补全 / failed 提示粘贴）+ 标题/标签/收藏原因字段 + AI 摘要展示（可改）+ AI 标签建议（可勾选/增删）。
 - **外壳**：桌面侧栏以 `fixed` 固定在视口左侧，并保留同宽布局占位；可折叠为图标导航并记住本地偏好。主导航只保留「阅览 / 收藏 / 主题」，待读、重新发现、星标作为收藏页内部状态筛选，不在侧栏重复暴露；移动端顶栏导航同样只保留三项主入口。顶栏保留真实搜索与账号菜单，不再展示「手动添加」按钮；`/new` 页面作为隐藏备用表单保留。主内容使用统一最大宽度居中，避免侧栏折叠后内容视觉跑偏。`main` 不设置全局 `overflow-x-hidden`，避免破坏详情页右侧 sticky；横向溢出由代码块、表格、原文区等局部容器自行处理。
 - **交互细节**：toast 反馈、删除二次确认、抓取失败明确提示原因与可操作项。
@@ -302,7 +304,7 @@ bookmark-app/
 │   ├── data.ts                         # ✅ 服务端数据层（toUiBookmark 映射 + getBookmarks/getStats/getTags）
 │   ├── api.ts                          # ✅ 客户端写操作封装（POST/PATCH/DELETE）
 │   ├── format.ts                       # ✅ 时间 / 主题配色 / 休眠判断等 UI 工具
-│   ├── extract.ts / markdown.ts / quality.ts / ai.ts / bookmarks.ts / auth.ts / title.ts
+│   ├── extract.ts / markdown.ts / quality.ts / ai.ts / bookmarks.ts / auth.ts / title.ts  # markdown.ts 统一 HTML→MD 与链接/图片引用式降噪
 │   └── supabase/
 │       ├── server.ts                   # ✅ 服务端客户端（cookies）
 │       ├── client.ts                   # ✅ 浏览器客户端
@@ -371,13 +373,13 @@ bookmark-app/
 | 模块 | 状态 | 说明 |
 |---|---|---|
 | 数据库 + RLS | ✅ 完成 | 0001（建表 + RLS + 触发器 + bump_open_count）+ 0002（阅读生命周期字段）+ 0003（去重 + 唯一约束，已在 Supabase 执行） |
-| 抓取链路 | ✅ 完成 | fetch → jsdom → Readability + DOM fallback → Turndown，SSRF 防护 + 9s 超时；标题独立提取、站点级坏标题过滤与友好兜底 |
+| 抓取链路 | ✅ 完成 | fetch → jsdom → Readability + DOM fallback → Turndown，SSRF 防护 + 9s 超时；标题独立提取、站点级坏标题过滤与友好兜底；Markdown 输出统一做引用式链接/图片降噪 |
 | 质量评分 | ✅ 完成 | complete / partial / manual / failed + missingFields；含 blocked / incomplete / no_article / short 内部原因；已补常见中英文安全挑战、验证码、登录墙、脚本/token 型脏内容识别 |
 | AI 增强层 | ✅ 完成 | DeepSeek 摘要 / 主题 / 标签，失败降级不阻塞 |
 | API 路由 | ✅ 完成 | bookmarks / [id] / [id]/open / tags / stats，均鉴权；PATCH 支持阅读生命周期字段 |
 | 登录 session | ✅ 完成 | proxy.ts + lib/auth.ts + login + auth/callback；登录失败文案采用安全友好的通用提示 |
-| 前端 UI | ✅ 完成 | v0 设计（design tokens + base-ui 原语）已整合：登录 / 列表 / 详情 / 编辑 / 新建 / 主题 / Dashboard；首页补日期与动态收藏摘要；顶栏与列表空态去掉重复手动添加入口；主导航收敛为阅览 / 收藏 / 主题；顶栏真实搜索、收藏页搜索按钮、快速收藏清空按钮、列表直接删除、原文复制/下载、固定可折叠侧栏已补齐；详情页中间自然滚动，桌面右侧阅读状态与笔记 fixed 常驻，相关收藏移到正文底部 |
+| 前端 UI | ✅ 完成 | v0 设计（design tokens + base-ui 原语）已整合：登录 / 列表 / 详情 / 编辑 / 新建 / 主题 / Dashboard；首页补日期与动态收藏摘要；顶栏与列表空态去掉重复手动添加入口；主导航收敛为阅览 / 收藏 / 主题；顶栏真实搜索、收藏页搜索按钮、快速收藏清空按钮、列表直接删除、原文复制/下载、固定可折叠侧栏已补齐；详情页中间自然滚动，桌面右侧阅读状态与笔记 fixed 常驻，相关收藏移到正文底部；阅读器支持引用式链接/图片和连续多图展示 |
 | 部署 | ✅ 完成 | 用户已部署到 Vercel，开始线上测试 |
 | 线上测试 + demo | ⏳ 进行中 | 用真实账号/真实 URL 验证主流程；已修复 Vercel `jsdom@30` 加载 500 与反爬脚本撑破详情页问题；后续补演示截图/录屏 |
 
-**当前协作重点**：收集线上测试反馈，优先修复影响演示/评审的主链路问题；插件暂不启动，待 Web 基础体验确认稳定后再评估轻量浏览器插件。
+**当前协作重点**：收集线上测试反馈，优先修复影响演示/评审的主链路问题；重点复测少数派多图文章、MDN JavaScript Guide 等长文/技术文档的阅读视图与 Markdown 源文档观感；插件暂不启动，待 Web 基础体验确认稳定后再评估轻量浏览器插件。
